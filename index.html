@@ -1,0 +1,3551 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tiny-C Studio — Full-Stack 6-Stage Mini Compiler &amp; VM Debugger</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #0b0f19;
+      color: #e2e8f0;
+    }
+    .code-font {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    #codeEditor {
+      line-height: 1.5rem;
+      tab-size: 4;
+    }
+    #lineNumbers {
+      line-height: 1.5rem;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Top Navigation & Control Bar -->
+  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-md shadow-indigo-500/20 font-mono font-bold text-white text-sm">
+          TC
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-sm sm:text-base tracking-tight text-white">Tiny-C Studio</h1>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">6-Stage Pipeline</span>
+            <span id="backendModeBadge" class="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>In-Browser + REST Engine
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 hidden md:block">Lexer &rarr; AST Parser &rarr; Semantic &amp; Symbol Table &rarr; TAC IR &amp; Optimizer &rarr; x86-64 / Bytecode &rarr; VM Debugger</p>
+        </div>
+      </div>
+
+      <!-- Toolbar Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="exampleSelect" class="sr-only">Load Example Program</label>
+        <select id="exampleSelect" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="custom_io">0. Interactive Input (scanf, switch, math.h)</option>
+          <option value="fibonacci">1. Recursive Fibonacci &amp; Optimizer</option>
+          <option value="bubblesort">2. Bubble Sort (1D Arrays)</option>
+          <option value="primes">3. Prime Sieve &amp; Euclidean GCD</option>
+          <option value="collatz">4. Collatz Conjecture &amp; Bitwise Ops</option>
+          <option value="factorial">5. Factorial &amp; Loop Control</option>
+          <option value="matrix_pointers">6. Pointers, Swap &amp; 2D Matrix</option>
+          <option value="errors">7. Semantic Error Diagnostics Demo</option>
+        </select>
+
+        <button id="newProgramBtn" type="button" class="text-xs bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg px-2.5 py-1.5 transition flex items-center gap-1" title="Start a clean blank C program">
+          <span>+ New .c</span>
+        </button>
+
+        <button id="uploadFileBtn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1.5 transition flex items-center gap-1" title="Open a .c file from your device">
+          <span>Open .c</span>
+        </button>
+        <input type="file" id="fileUploadInput" accept=".c,.h,.txt" class="hidden" />
+
+        <button id="downloadCBtn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1.5 transition flex items-center gap-1" title="Download current source code as main.c">
+          <span>Save .c</span>
+        </button>
+
+        <label class="inline-flex items-center gap-1.5 text-xs bg-slate-800/90 border border-slate-700 rounded-lg px-2.5 py-1.5 cursor-pointer select-none hover:border-slate-600 transition">
+          <input type="checkbox" id="optToggle" checked class="rounded bg-slate-900 border-slate-600 text-indigo-500 focus:ring-indigo-500" />
+          <span class="font-medium text-slate-200">-O2 Optimize</span>
+        </label>
+
+        <label class="inline-flex items-center gap-1.5 text-xs bg-slate-800/90 border border-slate-700 rounded-lg px-2.5 py-1.5 cursor-pointer select-none hover:border-slate-600 transition" title="Automatically compile and run while typing">
+          <input type="checkbox" id="autoRunToggle" checked class="rounded bg-slate-900 border-slate-600 text-emerald-500 focus:ring-emerald-500" />
+          <span class="font-medium text-slate-200">Live Run</span>
+        </label>
+
+        <button id="saveSnippetBtn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1.5 transition flex items-center gap-1" title="Bookmark snippet in browser">
+          <span>Save</span>
+        </button>
+
+        <button id="exportBtn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1.5 transition flex items-center gap-1" title="Download compiled bundle JSON">
+          <span>Export</span>
+        </button>
+
+        <button id="compileRunBtn" type="button" class="text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg px-3.5 py-1.5 shadow-md shadow-indigo-600/25 transition flex items-center gap-1.5">
+          <span>&#9654; Compile &amp; Run</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Pipeline Summary Strip -->
+    <div class="bg-slate-950/70 border-t border-slate-800/80 px-3 sm:px-5 py-1.5">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button type="button" data-stage-jump="tokens" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-indigo-400 font-mono">01</span> Lexer: <strong id="statTokens" class="text-white font-mono">0</strong>
+          </button>
+          <span class="text-slate-600">&rarr;</span>
+          <button type="button" data-stage-jump="ast" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-cyan-400 font-mono">02</span> AST Nodes: <strong id="statAstNodes" class="text-white font-mono">0</strong>
+          </button>
+          <span class="text-slate-600">&rarr;</span>
+          <button type="button" data-stage-jump="semantic" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-emerald-400 font-mono">03</span> Symbols: <strong id="statSymbols" class="text-white font-mono">0</strong>
+          </button>
+          <span class="text-slate-600">&rarr;</span>
+          <button type="button" data-stage-jump="ir" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-amber-400 font-mono">04</span> TAC Quads: <strong id="statQuads" class="text-white font-mono">0</strong>
+          </button>
+          <span class="text-slate-600">&rarr;</span>
+          <button type="button" data-stage-jump="codegen" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-purple-400 font-mono">05</span> x86/VM Ops: <strong id="statBytecode" class="text-white font-mono">0</strong>
+          </button>
+          <span class="text-slate-600">&rarr;</span>
+          <button type="button" data-stage-jump="debugger" class="stage-pill px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:border-indigo-500/50 transition flex items-center gap-1">
+            <span class="text-rose-400 font-mono">06</span> VM Steps: <strong id="statSteps" class="text-white font-mono">0</strong>
+          </button>
+        </div>
+        <div id="compileStatusBadge" class="font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          READY
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Split View -->
+  <main class="max-w-7xl w-full mx-auto flex-1 px-3 sm:px-5 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Column: Source Editor & Console / Diagnostics (5 cols on lg) -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+
+      <!-- Source Code Editor Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col shadow-lg">
+        <div class="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
+            <span class="ml-1 text-xs font-mono font-medium text-slate-300">main.c</span>
+            <span id="activeDebugLineBadge" class="hidden text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Line 1</span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+            <span id="cursorPosLabel">Ln 1, Col 1</span>
+            <button id="clearCodeBtn" type="button" class="text-slate-400 hover:text-slate-200 px-1.5 py-0.5 rounded hover:bg-slate-800 transition">Reset</button>
+          </div>
+        </div>
+
+        <!-- Editor Body with synchronized line numbers -->
+        <div class="relative flex bg-slate-950 h-80 sm:h-96 overflow-hidden">
+          <div id="lineNumbers" class="code-font text-xs text-slate-600 bg-slate-900/60 border-r border-slate-800/80 px-2.5 py-3 text-right select-none overflow-hidden shrink-0 w-11">
+            1
+          </div>
+          <textarea
+            id="codeEditor"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            class="code-font text-xs sm:text-[13px] text-slate-100 bg-transparent p-3 w-full h-full resize-none focus:outline-none custom-scroll overflow-auto whitespace-pre"
+            aria-label="Tiny-C Source Code Editor"
+          ></textarea>
+        </div>
+
+        <!-- Saved User Snippets Bar -->
+        <div id="savedSnippetsBar" class="px-3.5 py-2 bg-slate-900/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-slate-400">Saved Snippets:</span>
+          <div id="savedSnippetsList" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-slate-500 italic">None saved yet</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Standard Output Terminal & Compiler Diagnostics Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col shadow-lg flex-1">
+        <div class="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Execution Output &amp; Diagnostics</span>
+            <span id="diagCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">0 issues</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="exitCodeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">Exit: 0</span>
+            <button id="copyOutputBtn" type="button" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Copy Output</button>
+          </div>
+        </div>
+
+        <div class="p-3.5 bg-slate-950 flex-1 flex flex-col gap-3 max-h-96 overflow-y-auto custom-scroll">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="stdinInput" class="text-[11px] font-mono uppercase text-cyan-400">Standard Input (stdin for scanf / getchar)</label>
+              <span class="text-[10px] font-mono text-slate-500">Space or newline separated values</span>
+            </div>
+            <textarea
+              id="stdinInput"
+              rows="2"
+              placeholder="Enter input values for scanf() / getchar() here (e.g. 15 25 +)..."
+              class="code-font text-xs text-cyan-200 bg-slate-900/90 border border-slate-800 focus:border-cyan-500/60 rounded-lg p-2 w-full resize-y focus:outline-none"
+            >12 5
+3
+49</textarea>
+          </div>
+
+          <div>
+            <div class="text-[11px] font-mono uppercase text-slate-400 mb-1">Standard Output (stdout)</div>
+            <pre id="stdoutBox" class="code-font text-xs text-emerald-300 bg-slate-900/90 border border-slate-800/90 rounded-lg p-3 min-h-[4.5rem] whitespace-pre-wrap break-words"></pre>
+          </div>
+
+          <div>
+            <div class="text-[11px] font-mono uppercase text-slate-400 mb-1">Compiler &amp; Semantic Diagnostics</div>
+            <div id="diagnosticsList" class="space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: 7 Interactive Compiler Stage Inspectors (7 cols on lg) -->
+    <section class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col shadow-lg">
+
+      <!-- Stage Tabs Header -->
+      <div class="bg-slate-900 border-b border-slate-800 px-2 pt-2 flex flex-wrap gap-1" role="tablist">
+        <button type="button" data-tab="tokens" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-indigo-500 text-white bg-slate-800/80 transition">
+          1. Lexer Tokens
+        </button>
+        <button type="button" data-tab="ast" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          2. Syntax AST
+        </button>
+        <button type="button" data-tab="semantic" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          3. Symbol Table
+        </button>
+        <button type="button" data-tab="ir" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          4. TAC IR &amp; Opt
+        </button>
+        <button type="button" data-tab="codegen" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          5. x86-64 &amp; Bytecode
+        </button>
+        <button type="button" data-tab="debugger" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          6. Step Debugger
+        </button>
+        <button type="button" data-tab="api" class="stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          7. REST API &amp; Spec
+        </button>
+      </div>
+
+      <!-- Tab Panels Container -->
+      <div class="p-4 flex-1 bg-slate-950/60 overflow-y-auto custom-scroll max-h-[38rem]">
+
+        <!-- TAB 1: LEXER TOKENS -->
+        <div id="panel-tokens" class="stage-panel space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Stage 1: Lexical Analysis (Scanner)</h2>
+              <p class="text-xs text-slate-400">Finite-automaton scanner converts raw characters into categorized lexemes with line/column coordinates.</p>
+            </div>
+            <input
+              type="text"
+              id="tokenSearchInput"
+              placeholder="Filter tokens (e.g. KEYWORD, fib)..."
+              class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div id="tokenCategoryPills" class="flex flex-wrap gap-1.5 text-xs"></div>
+
+          <div class="overflow-x-auto border border-slate-800 rounded-lg">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-900 text-slate-300 border-b border-slate-800 font-mono">
+                  <th class="py-2 px-3">#</th>
+                  <th class="py-2 px-3">Token Category</th>
+                  <th class="py-2 px-3">Lexeme Value</th>
+                  <th class="py-2 px-3 text-right">Line</th>
+                  <th class="py-2 px-3 text-right">Column</th>
+                </tr>
+              </thead>
+              <tbody id="tokensTableBody" class="divide-y divide-slate-800/70 font-mono"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: SYNTAX AST -->
+        <div id="panel-ast" class="stage-panel hidden space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Stage 2: Recursive Descent Parser &amp; Abstract Syntax Tree</h2>
+              <p class="text-xs text-slate-400">Hierarchical representation of declarations, control-flow blocks, and operator-precedence expressions.</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="astViewTreeBtn" class="text-xs px-2.5 py-1 rounded bg-indigo-600 text-white font-medium">Interactive Tree</button>
+              <button type="button" id="astViewJsonBtn" class="text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Raw JSON</button>
+            </div>
+          </div>
+
+          <div id="astTreeView" class="bg-slate-900/90 border border-slate-800 rounded-lg p-3.5 code-font text-xs space-y-1 overflow-x-auto"></div>
+          <pre id="astJsonView" class="hidden bg-slate-900/90 border border-slate-800 rounded-lg p-3.5 code-font text-xs text-cyan-300 overflow-x-auto"></pre>
+        </div>
+
+        <!-- TAB 3: SEMANTIC & SYMBOL TABLE -->
+        <div id="panel-semantic" class="stage-panel hidden space-y-4">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Stage 3: Semantic Analyzer &amp; Scoped Symbol Table</h2>
+            <p class="text-xs text-slate-400">Tracks lexical scopes, memory sizes, stack frame offsets, reference counts, and static type checking rules.</p>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-800 rounded-lg">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-900 text-slate-300 border-b border-slate-800 font-mono">
+                  <th class="py-2 px-3">Identifier</th>
+                  <th class="py-2 px-3">Category</th>
+                  <th class="py-2 px-3">Data Type</th>
+                  <th class="py-2 px-3">Scope</th>
+                  <th class="py-2 px-3 text-right">Size (B)</th>
+                  <th class="py-2 px-3 text-right">Offset</th>
+                  <th class="py-2 px-3 text-right">Refs</th>
+                  <th class="py-2 px-3 text-right">Line</th>
+                </tr>
+              </thead>
+              <tbody id="symbolTableBody" class="divide-y divide-slate-800/70 font-mono"></tbody>
+            </table>
+          </div>
+
+          <div class="bg-slate-900/80 border border-slate-800 rounded-lg p-3.5 space-y-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Active Static Type &amp; Scope Rules Checked</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Undeclared variable &amp; function detection
+              </div>
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Duplicate declaration in same lexical scope
+              </div>
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Function call parameter count (arity) check
+              </div>
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Compile-time division/modulo by zero check
+              </div>
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Loop-Context validation for break/continue
+              </div>
+              <div class="flex items-center gap-2 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                <span class="text-emerald-400 font-bold">&#10003;</span> Narrowing float-to-int &amp; unused symbol warnings
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: TAC IR & OPTIMIZER -->
+        <div id="panel-ir" class="stage-panel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Stage 4: Three-Address Code (TAC) &amp; Peephole Optimizer</h2>
+              <p class="text-xs text-slate-400">Linear intermediate representation with temporary variables (<code class="text-amber-300">t0, t1...</code>), basic block labels, and constant folding.</p>
+            </div>
+            <div id="optSummaryBadge" class="text-xs font-mono px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              Folded: 0 | Dead Temps Removed: 0
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 bg-slate-900 border-b border-slate-800 text-xs font-mono text-slate-400 flex justify-between">
+                <span>Unoptimized TAC IR</span>
+                <span id="unoptCountLabel">0 instrs</span>
+              </div>
+              <pre id="irUnoptBox" class="p-3 code-font text-xs text-slate-300 overflow-x-auto max-h-60 custom-scroll"></pre>
+            </div>
+
+            <div class="bg-slate-900 border border-indigo-500/40 rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 bg-indigo-950/40 border-b border-indigo-500/30 text-xs font-mono text-indigo-300 flex justify-between">
+                <span>Optimized TAC IR (-O2)</span>
+                <span id="optCountLabel">0 instrs</span>
+              </div>
+              <pre id="irOptBox" class="p-3 code-font text-xs text-amber-300 overflow-x-auto max-h-60 custom-scroll"></pre>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">Canonical Quadruple Table (op, arg1, arg2, result)</h3>
+            <div class="overflow-x-auto border border-slate-800 rounded-lg max-h-64 custom-scroll">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-900 text-slate-300 border-b border-slate-800 font-mono">
+                    <th class="py-1.5 px-3">#</th>
+                    <th class="py-1.5 px-3">Operator (op)</th>
+                    <th class="py-1.5 px-3">Arg 1</th>
+                    <th class="py-1.5 px-3">Arg 2</th>
+                    <th class="py-1.5 px-3">Result</th>
+                  </tr>
+                </thead>
+                <tbody id="quadsTableBody" class="divide-y divide-slate-800/70 font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: CODEGEN (x86-64 ASSEMBLY & VM BYTECODE) -->
+        <div id="panel-codegen" class="stage-panel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Stage 5: Target Code Generation (x86-64 NASM &amp; Stack VM Bytecode)</h2>
+              <p class="text-xs text-slate-400">Translates optimized TAC quadruples into System V x86-64 assembly and stack-machine instructions.</p>
+            </div>
+            <button type="button" id="copyAsmBtn" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg px-2.5 py-1 transition">
+              Copy x86-64 Assembly
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 bg-slate-900 border-b border-slate-800 text-xs font-mono text-purple-300">
+                x86-64 Assembly (Intel NASM Syntax)
+              </div>
+              <pre id="asmCodeBox" class="p-3 code-font text-xs text-purple-200 overflow-x-auto max-h-96 custom-scroll"></pre>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden">
+              <div class="px-3 py-1.5 bg-slate-900 border-b border-slate-800 text-xs font-mono text-cyan-300">
+                Tiny-C Stack VM Bytecode
+              </div>
+              <div class="overflow-y-auto max-h-96 custom-scroll">
+                <table class="w-full text-left border-collapse text-xs font-mono">
+                  <thead>
+                    <tr class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                      <th class="py-1.5 px-2.5">Addr</th>
+                      <th class="py-1.5 px-2.5">Opcode</th>
+                      <th class="py-1.5 px-2.5">Operand</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bytecodeTableBody" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 6: INTERACTIVE STEP DEBUGGER -->
+        <div id="panel-debugger" class="stage-panel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-white">Stage 6: Interactive Virtual Machine Time-Travel Debugger</h2>
+              <p class="text-xs text-slate-400">Scrub or step through execution snapshots to inspect activation frames, local variables, arrays, and stdout.</p>
+            </div>
+            <span id="debugStepCounter" class="text-xs font-mono px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+              Step 0 / 0
+            </span>
+          </div>
+
+          <!-- Debugger Transport Controls -->
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="dbgFirstBtn" class="px-2.5 py-1 text-xs font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Jump to start">|&laquo; First</button>
+                <button type="button" id="dbgPrevBtn" class="px-2.5 py-1 text-xs font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Step backward">&lsaquo; Prev</button>
+                <button type="button" id="dbgPlayBtn" class="px-3 py-1 text-xs font-mono font-semibold rounded bg-indigo-600 hover:bg-indigo-500 text-white transition" title="Auto-step through trace">&#9654; Auto-Step</button>
+                <button type="button" id="dbgNextBtn" class="px-2.5 py-1 text-xs font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Step forward">Next &rsaquo;</button>
+                <button type="button" id="dbgLastBtn" class="px-2.5 py-1 text-xs font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Jump to end">Last &raquo;|</button>
+              </div>
+              <div id="dbgCurrentAction" class="text-xs font-mono text-amber-300 truncate max-w-xs">
+                Ready
+              </div>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <span class="text-[11px] font-mono text-slate-400">Timeline</span>
+              <input type="range" id="dbgSlider" min="0" max="0" value="0" class="w-full accent-indigo-500 cursor-pointer" aria-label="Execution Step Timeline" />
+            </div>
+          </div>
+
+          <!-- Memory Watch & Call Stack Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Active Frame Memory Watch</span>
+                <span id="dbgFrameBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300">fn: main</span>
+              </div>
+              <div id="dbgVarsContainer" class="space-y-1.5 font-mono text-xs max-h-56 overflow-y-auto custom-scroll"></div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Stdout Snapshot at Step</span>
+                <span id="dbgLineBadge" class="text-[11px] font-mono text-slate-400">Source Line: -</span>
+              </div>
+              <pre id="dbgStdoutBox" class="code-font text-xs text-emerald-300 bg-slate-950 border border-slate-800 rounded p-2.5 min-h-[7rem] max-h-56 overflow-y-auto whitespace-pre-wrap"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 7: FULL-STACK REST API & GRAMMAR SPEC -->
+        <div id="panel-api" class="stage-panel hidden space-y-4">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Full-Stack REST API Contract &amp; Tiny-C EBNF Specification</h2>
+            <p class="text-xs text-slate-400">Inspect the live JSON payload produced by the compiler pipeline or run the bundled Python REST server (<code class="text-indigo-300">python3 server.py --serve</code>).</p>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-mono text-emerald-300">POST /api/compile &rarr; 200 OK (Live Response Payload)</span>
+              <button type="button" id="copyApiPayloadBtn" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded border border-slate-700 transition">Copy JSON</button>
+            </div>
+            <pre id="apiPayloadBox" class="code-font text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded p-3 max-h-56 overflow-auto custom-scroll"></pre>
+          </div>
+
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-3.5 space-y-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Supported Tiny-C Grammar (EBNF Summary)</h3>
+            <pre class="code-font text-xs text-indigo-200 bg-slate-950 border border-slate-800 rounded p-3 overflow-x-auto">Program      ::= ( FunctionDecl | VarDecl | ArrayDecl )*
+FunctionDecl ::= Type Identifier "(" ParamList? ")" Block
+VarDecl      ::= Type Identifier ("=" Expr)? ("," Identifier ("=" Expr)?)* ";"
+ArrayDecl    ::= Type Identifier "[" IntLiteral "]" ("=" "{" ExprList? "}")? ";"
+Stmt         ::= Block | VarDecl | IfStmt | WhileStmt | DoWhileStmt | ForStmt
+               | ReturnStmt | BreakStmt | ContinueStmt | PrintStmt | ExprStmt
+Expr         ::= AssignExpr ( "=" | "+=" | "-=" | "*=" | "/=" )
+               | LogicalOr ( "||" ) &rarr; LogicalAnd ( "&amp;&amp;" ) &rarr; Bitwise ( "|", "^", "&amp;" )
+               | Equality ( "==", "!=" ) &rarr; Relational ( "&lt;", "&lt;=", "&gt;", "&gt;=" )
+               | Shift ( "&lt;&lt;", "&gt;&gt;" ) &rarr; Additive ( "+", "-" ) &rarr; Multiplicative ( "*", "/", "%" )
+               | Unary ( "-", "+", "!", "~", "++", "--" ) &rarr; Postfix ( "[]", "()", "++", "--" )</pre>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toastBanner" class="fixed bottom-4 right-4 z-50 hidden bg-slate-800 border border-indigo-500/50 text-slate-100 px-4 py-2.5 rounded-lg shadow-xl text-xs font-medium flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+    <span id="toastMessage">Action completed</span>
+  </div>
+
+  <!-- Complete In-Browser 6-Stage Tiny-C Compiler & Debugger Engine -->
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. PRE-LOADED TINY-C EXAMPLE PROGRAMS & BLANK STARTER
+      // =========================================================================
+      const BLANK_TEMPLATE = `// Write any custom C program here!
+// Supports: int, float, double, char, bool, pointers (*, &), 1D/2D arrays,
+// if/else, switch/case, for, while, do-while, ternary (?:), #define macros,
+// printf, scanf, getchar, puts, and <math.h> / <stdlib.h> / <string.h> functions.
+#include <stdio.h>
+#include <math.h>
+
+int main() {
+    int a = 0, b = 0;
+    printf("Reading two integers from stdin...\\n");
+    if (scanf("%d %d", &a, &b) == 2) {
+        printf("Sum: %d + %d = %d\\n", a, b, a + b);
+        printf("Product: %d * %d = %d\\n", a, b, a * b);
+        printf("Hypotenuse: %.2f\\n", sqrt(a * a + b * b));
+    } else {
+        printf("Tip: Enter two numbers in the Standard Input (stdin) box!\\n");
+    }
+    return 0;
+}`;
+
+      const EXAMPLES = {
+        custom_io: `// 0. Interactive Stdin Calculator (scanf, switch-case, ternary & <math.h>)
+// Try editing the numbers in the "Standard Input (stdin)" box below!
+#include <stdio.h>
+#include <math.h>
+
+#define PI 3.14159
+
+int main() {
+    int a = 0, b = 0, op = 1;
+    double num = 0.0;
+
+    // Reads from the Standard Input (stdin) box: default is "12 5\\n3\\n49"
+    scanf("%d %d", &a, &b);
+    scanf("%d", &op);
+    scanf("%lf", &num);
+
+    printf("Input read -> a = %d, b = %d, op = %d, num = %.2f\\n", a, b, op, num);
+
+    switch (op) {
+        case 1:
+            printf("Operation [1 Add]: %d + %d = %d\\n", a, b, a + b);
+            break;
+        case 2:
+            printf("Operation [2 Sub]: %d - %d = %d\\n", a, b, a - b);
+            break;
+        case 3:
+            printf("Operation [3 Mul]: %d * %d = %d\\n", a, b, a * b);
+            break;
+        default:
+            printf("Operation [Div]: %d / %d = %d\\n", a, b, b != 0 ? a / b : 0);
+            break;
+    }
+
+    int max_val = (a > b) ? a : b;
+    printf("Max(%d, %d) via ternary = %d\\n", a, b, max_val);
+    printf("sqrt(%.2f) = %.2f, pow(2, 5) = %.2f\\n", num, sqrt(num), pow(2, 5));
+    return 0;
+}`,
+        fibonacci: `// 1. Recursive Fibonacci & Compile-Time Constant Folding
+#include <stdio.h>
+
+int fib(int n) {
+    if (n <= 1) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+int main() {
+    // Watch Stage 4 (TAC Optimizer) fold 2 + 2 * 3 into 8!
+    int limit = 2 + 2 * 3;
+    printf("Fibonacci sequence up to n = %d:\\n", limit);
+
+    for (int i = 0; i <= limit; i++) {
+        int val = fib(i);
+        printf("  fib(%d) = %d\\n", i, val);
+    }
+    return fib(limit);
+}`,
+        bubblesort: `// 2. In-Place Bubble Sort on a 1D Integer Array
+#include <stdio.h>
+
+int main() {
+    int arr[] = {64, 25, 12, 22, 11, 90};
+    int n = 6;
+
+    printf("Original array: ");
+    for (int k = 0; k < n; k++) {
+        printf("%d ", arr[k]);
+    }
+    printf("\\n");
+
+    for (int i = 0; i < n - 1; i++) {
+        for (int j = 0; j < n - i - 1; j++) {
+            if (arr[j] > arr[j + 1]) {
+                int temp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = temp;
+            }
+        }
+    }
+
+    printf("Sorted array:   ");
+    for (int m = 0; m < n; m++) {
+        printf("%d ", arr[m]);
+    }
+    printf("\\n");
+    return 0;
+}`,
+        primes: `// 3. Prime Number Sieve & Euclidean GCD
+#include <stdio.h>
+
+int gcd(int a, int b) {
+    while (b != 0) {
+        int r = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
+
+int is_prime(int num) {
+    if (num < 2) return 0;
+    for (int d = 2; d * d <= num; d++) {
+        if (num % d == 0) return 0;
+    }
+    return 1;
+}
+
+int main() {
+    int g = gcd(252, 105);
+    printf("Euclidean GCD(252, 105) = %d\\n", g);
+    printf("Prime numbers up to 35:\\n  ");
+
+    int count = 0;
+    for (int n = 2; n <= 35; n++) {
+        if (is_prime(n)) {
+            printf("%d ", n);
+            count++;
+        }
+    }
+    printf("\\nTotal primes found: %d\\n", count);
+    return count;
+}`,
+        collatz: `// 4. Collatz Conjecture & Bitwise Operations
+#include <stdio.h>
+
+int collatz_steps(int n) {
+    int steps = 0;
+    while (n > 1) {
+        printf("%d -> ", n);
+        if ((n & 1) == 0) {
+            n = n >> 1; // Bitwise divide by 2
+        } else {
+            n = 3 * n + 1;
+        }
+        steps++;
+    }
+    printf("1\\n");
+    return steps;
+}
+
+int main() {
+    int start = 19;
+    printf("Collatz trajectory starting at %d:\\n", start);
+    int total = collatz_steps(start);
+    printf("Reached 1 in %d steps.\\n", total);
+    return total;
+}`,
+        factorial: `// 5. Iterative + Recursive Factorial & Loop Control
+#include <stdio.h>
+
+int fact_rec(int n) {
+    if (n <= 1) return 1;
+    return n * fact_rec(n - 1);
+}
+
+int main() {
+    int accum = 1;
+    for (int i = 1; i <= 7; i++) {
+        accum *= i;
+        if (i == 3) {
+            continue;
+        }
+        printf("%d! = %d (rec: %d)\\n", i, accum, fact_rec(i));
+    }
+    return accum;
+}`,
+        matrix_pointers: `// 6. Pointers (*, &), Pass-by-Reference Swap & 2D Matrix
+#include <stdio.h>
+
+void swap(int *x, int *y) {
+    int tmp = *x;
+    *x = *y;
+    *y = tmp;
+}
+
+int main() {
+    int alpha = 100, beta = 250;
+    printf("Before swap: alpha = %d, beta = %d\\n", alpha, beta);
+    swap(&alpha, &beta);
+    printf("After swap:  alpha = %d, beta = %d\\n", alpha, beta);
+
+    int grid[2][3] = {10, 20, 30, 40, 50, 60};
+    int sum = 0;
+    printf("2D Matrix (2x3):\\n");
+    for (int r = 0; r < 2; r++) {
+        printf("  Row %d: ", r);
+        for (int c = 0; c < 3; c++) {
+            printf("%d ", grid[r][c]);
+            sum += grid[r][c];
+        }
+        printf("\\n");
+    }
+    printf("Matrix Total Sum = %d\\n", sum);
+    return 0;
+}`,
+        errors: `// 7. Semantic Analyzer & Type-Checking Diagnostics Demo
+// Inspect the Diagnostics panel and Stage 3 Symbol Table!
+#include <stdio.h>
+
+int compute_area(int width, int height) {
+    return width * height;
+}
+
+int main() {
+    int valid = 42;
+    int valid = 99;               // Error: Redeclaration in same scope
+    int mystery = unknown_var + 5; // Error: Undeclared identifier
+    int bad_call = compute_area(10); // Error: Arity mismatch (expects 2 args)
+    int div_zero = 100 / 0;       // Error: Compile-time division by zero
+    int unused_local = 777;       // Warning: Variable declared but never read
+    break;                        // Error: 'break' outside of a loop
+    return 0;
+}`
+      };
+
+      // =========================================================================
+      // 2. STAGE 1: LEXICAL ANALYZER (WITH #define MACRO PREPROCESSOR)
+      // =========================================================================
+      const KEYWORDS = new Set([
+        'int', 'float', 'double', 'char', 'void', 'long', 'short', 'bool',
+        'unsigned', 'signed', 'const', 'size_t',
+        'if', 'else', 'switch', 'case', 'default',
+        'while', 'for', 'do',
+        'return', 'break', 'continue', 'sizeof',
+        'true', 'false', 'NULL',
+        'printf', 'scanf', 'print', 'println', 'puts', 'putchar', 'getchar', 'gets'
+      ]);
+      const TYPE_KEYWORDS = new Set([
+        'int', 'float', 'double', 'char', 'void', 'long', 'short', 'bool',
+        'unsigned', 'signed', 'const', 'size_t'
+      ]);
+      const BUILTIN_FUNCTIONS = {
+        printf: { returnType: 'int', variadic: true },
+        scanf: { returnType: 'int', variadic: true },
+        print: { returnType: 'void', variadic: true },
+        println: { returnType: 'void', variadic: true },
+        puts: { returnType: 'int', arity: 1 },
+        putchar: { returnType: 'int', arity: 1 },
+        getchar: { returnType: 'int', arity: 0 },
+        gets: { returnType: 'int', arity: 1 },
+        sqrt: { returnType: 'float', arity: 1 },
+        pow: { returnType: 'float', arity: 2 },
+        abs: { returnType: 'int', arity: 1 },
+        fabs: { returnType: 'float', arity: 1 },
+        floor: { returnType: 'float', arity: 1 },
+        ceil: { returnType: 'float', arity: 1 },
+        round: { returnType: 'float', arity: 1 },
+        sin: { returnType: 'float', arity: 1 },
+        cos: { returnType: 'float', arity: 1 },
+        tan: { returnType: 'float', arity: 1 },
+        log: { returnType: 'float', arity: 1 },
+        exp: { returnType: 'float', arity: 1 },
+        fmod: { returnType: 'float', arity: 2 },
+        min: { returnType: 'int', arity: 2 },
+        max: { returnType: 'int', arity: 2 },
+        rand: { returnType: 'int', arity: 0 },
+        srand: { returnType: 'void', arity: 1 },
+        exit: { returnType: 'void', arity: 1 },
+        atoi: { returnType: 'int', arity: 1 },
+        atof: { returnType: 'float', arity: 1 },
+        strlen: { returnType: 'int', arity: 1 },
+        strcmp: { returnType: 'int', arity: 2 },
+        toupper: { returnType: 'int', arity: 1 },
+        tolower: { returnType: 'int', arity: 1 },
+        isdigit: { returnType: 'int', arity: 1 },
+        isalpha: { returnType: 'int', arity: 1 }
+      };
+
+      const MULTI_OPS = ['==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '<<', '>>'];
+      const SINGLE_OPS = new Set(['+', '-', '*', '/', '%', '<', '>', '=', '!', '&', '|', '^', '~', '?']);
+      const PUNCT = new Set(['(', ')', '{', '}', '[', ']', ';', ',', ':']);
+
+      function tokenize(source) {
+        const tokens = [];
+        const diagnostics = [];
+        const macros = {};
+        let pos = 0;
+        let line = 1;
+        let col = 1;
+        let idx = 0;
+
+        function peek(offset = 0) {
+          return pos + offset < source.length ? source[pos + offset] : '\0';
+        }
+        function advance() {
+          const ch = peek();
+          pos++;
+          if (ch === '\n') {
+            line++;
+            col = 1;
+          } else {
+            col++;
+          }
+          return ch;
+        }
+
+        while (pos < source.length) {
+          const ch = peek();
+          if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+            advance();
+            continue;
+          }
+          // Preprocessor directive (#include or #define)
+          if (ch === '#') {
+            let directiveLine = '';
+            while (peek() !== '\n' && peek() !== '\0') {
+              directiveLine += advance();
+            }
+            const m = directiveLine.match(/^#\s*define\s+([A-Za-z_]\w*)\s+(.+)$/);
+            if (m) {
+              macros[m[1]] = m[2].replace(/\/\/.*$/, '').trim();
+            }
+            continue;
+          }
+          if (ch === '/' && peek(1) === '/') {
+            while (peek() !== '\n' && peek() !== '\0') advance();
+            continue;
+          }
+          if (ch === '/' && peek(1) === '*') {
+            const sLine = line, sCol = col;
+            advance(); advance();
+            let closed = false;
+            while (pos < source.length) {
+              if (peek() === '*' && peek(1) === '/') {
+                advance(); advance();
+                closed = true;
+                break;
+              }
+              advance();
+            }
+            if (!closed) {
+              diagnostics.push({ phase: 'Lexer', severity: 'error', line: sLine, column: sCol, message: 'Unterminated multi-line comment /* ... */' });
+            }
+            continue;
+          }
+
+          const startLine = line;
+          const startCol = col;
+
+          // String literal
+          if (ch === '"') {
+            advance();
+            let buf = '';
+            let closed = false;
+            while (pos < source.length) {
+              const c = peek();
+              if (c === '"') { advance(); closed = true; break; }
+              if (c === '\n') break;
+              if (c === '\\') {
+                advance();
+                const esc = advance();
+                const map = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\', '0': '\0' };
+                buf += (map[esc] !== undefined ? map[esc] : esc);
+              } else {
+                buf += advance();
+              }
+            }
+            if (!closed) {
+              diagnostics.push({ phase: 'Lexer', severity: 'error', line: startLine, column: startCol, message: 'Unterminated string literal' });
+            }
+            tokens.push({ type: 'STRING_LITERAL', value: buf, line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          // Char literal
+          if (ch === "'") {
+            advance();
+            let val = '';
+            if (peek() === '\\') {
+              advance();
+              const esc = advance();
+              const map = { n: '\n', t: '\t', r: '\r', "'": "'", '\\': '\\', '0': '\0' };
+              val = map[esc] !== undefined ? map[esc] : esc;
+            } else if (peek() !== "'" && peek() !== '\0' && peek() !== '\n') {
+              val = advance();
+            }
+            if (peek() === "'") {
+              advance();
+            } else {
+              diagnostics.push({ phase: 'Lexer', severity: 'error', line: startLine, column: startCol, message: 'Malformed character literal' });
+            }
+            tokens.push({ type: 'CHAR_LITERAL', value: val, line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          // Numeric literal (supports hex 0x, int, float, and trailing f/L/U suffixes)
+          if (ch >= '0' && ch <= '9') {
+            let num = '';
+            let isFloat = false;
+            if (ch === '0' && (peek(1) === 'x' || peek(1) === 'X')) {
+              num += advance() + advance();
+              while (/[0-9a-fA-F]/.test(peek())) num += advance();
+              tokens.push({ type: 'INT_LITERAL', value: String(parseInt(num, 16) || 0), line: startLine, column: startCol, index: idx++ });
+              continue;
+            }
+            while ((peek() >= '0' && peek() <= '9') || (peek() === '.' && !isFloat)) {
+              if (peek() === '.') isFloat = true;
+              num += advance();
+            }
+            while (/[fFlLuU]/.test(peek())) advance();
+            tokens.push({ type: isFloat ? 'FLOAT_LITERAL' : 'INT_LITERAL', value: num, line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          // Identifier, Keyword, or #define Macro
+          if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
+            let id = '';
+            while (
+              (peek() >= 'a' && peek() <= 'z') ||
+              (peek() >= 'A' && peek() <= 'Z') ||
+              (peek() >= '0' && peek() <= '9') ||
+              peek() === '_'
+            ) {
+              id += advance();
+            }
+            if (macros[id] !== undefined) {
+              const rep = macros[id];
+              if (/^-?\d+$/.test(rep)) {
+                tokens.push({ type: 'INT_LITERAL', value: rep, line: startLine, column: startCol, index: idx++ });
+                continue;
+              }
+              if (/^-?\d+\.\d+$/.test(rep)) {
+                tokens.push({ type: 'FLOAT_LITERAL', value: rep, line: startLine, column: startCol, index: idx++ });
+                continue;
+              }
+              if (rep.startsWith('"') && rep.endsWith('"')) {
+                tokens.push({ type: 'STRING_LITERAL', value: rep.slice(1, -1), line: startLine, column: startCol, index: idx++ });
+                continue;
+              }
+            }
+            if (id === 'true' || id === 'false' || id === 'NULL') {
+              tokens.push({ type: 'INT_LITERAL', value: id === 'true' ? '1' : '0', line: startLine, column: startCol, index: idx++ });
+              continue;
+            }
+            tokens.push({
+              type: KEYWORDS.has(id) ? 'KEYWORD' : 'IDENTIFIER',
+              value: id,
+              line: startLine,
+              column: startCol,
+              index: idx++
+            });
+            continue;
+          }
+
+          // Multi-char operator
+          const two = ch + peek(1);
+          if (MULTI_OPS.includes(two)) {
+            advance(); advance();
+            tokens.push({ type: 'OPERATOR', value: two, line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          if (SINGLE_OPS.has(ch)) {
+            tokens.push({ type: 'OPERATOR', value: advance(), line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          if (PUNCT.has(ch)) {
+            tokens.push({ type: 'PUNCTUATION', value: advance(), line: startLine, column: startCol, index: idx++ });
+            continue;
+          }
+
+          const bad = advance();
+          diagnostics.push({ phase: 'Lexer', severity: 'error', line: startLine, column: startCol, message: `Unexpected character '${bad}'` });
+        }
+
+        tokens.push({ type: 'EOF', value: 'EOF', line, column: col, index: idx });
+        return { tokens, diagnostics };
+      }
+
+      // =========================================================================
+      // 3. STAGE 2: RECURSIVE DESCENT PARSER & AST BUILDER
+      // =========================================================================
+      function parse(tokens) {
+        let pos = 0;
+        const diagnostics = [];
+
+        function cur() {
+          return pos < tokens.length ? tokens[pos] : tokens[tokens.length - 1];
+        }
+        function peek(offset = 1) {
+          return pos + offset < tokens.length ? tokens[pos + offset] : tokens[tokens.length - 1];
+        }
+        function advance() {
+          const t = cur();
+          if (t.type !== 'EOF') pos++;
+          return t;
+        }
+        function match(type, value) {
+          const t = cur();
+          if (type && t.type !== type) return false;
+          if (value !== undefined && t.value !== value) return false;
+          advance();
+          return true;
+        }
+        function expect(type, value, desc) {
+          const t = cur();
+          if ((type && t.type !== type) || (value !== undefined && t.value !== value)) {
+            const exp = desc || value || type;
+            const err = new Error(`Expected '${exp}', but found '${t.value}'`);
+            err.line = t.line;
+            err.column = t.column;
+            throw err;
+          }
+          return advance();
+        }
+        function synchronize() {
+          while (cur().type !== 'EOF') {
+            if (cur().value === ';' || cur().value === '}') {
+              advance();
+              return;
+            }
+            if (TYPE_KEYWORDS.has(cur().value) || ['if', 'while', 'for', 'switch', 'return'].includes(cur().value)) {
+              return;
+            }
+            advance();
+          }
+        }
+
+        function parseTypeSpec() {
+          let parts = [];
+          while (cur().type === 'KEYWORD' && TYPE_KEYWORDS.has(cur().value)) {
+            const w = advance().value;
+            if (w !== 'const' && w !== 'unsigned' && w !== 'signed') {
+              parts.push(w);
+            }
+          }
+          let base = parts.length ? parts[parts.length - 1] : 'int';
+          if (base === 'double') base = 'float';
+          if (base === 'long' || base === 'short' || base === 'bool' || base === 'size_t') base = 'int';
+          while (match('OPERATOR', '*')) {
+            base += '*';
+          }
+          return base;
+        }
+
+        function parseTopLevel() {
+          const t = cur();
+          if (t.type === 'KEYWORD' && TYPE_KEYWORDS.has(t.value)) {
+            const baseType = parseTypeSpec();
+            const ident = expect('IDENTIFIER', undefined, 'identifier');
+            if (cur().value === '(') {
+              return parseFunctionDecl(baseType, ident);
+            }
+            return parseVarDeclRest(baseType, ident, true);
+          }
+          const err = new Error(`Expected top-level declaration or function, found '${t.value}'`);
+          err.line = t.line;
+          err.column = t.column;
+          throw err;
+        }
+
+        function parseFunctionDecl(returnType, ident) {
+          expect('PUNCTUATION', '(');
+          const params = [];
+          if (cur().value !== ')') {
+            while (true) {
+              if (cur().value === 'void' && peek().value === ')') {
+                advance();
+                break;
+              }
+              if (!TYPE_KEYWORDS.has(cur().value)) {
+                const err = new Error(`Expected parameter type, found '${cur().value}'`);
+                err.line = cur().line; err.column = cur().column;
+                throw err;
+              }
+              let pType = parseTypeSpec();
+              let pName = { value: `param_${params.length}`, line: cur().line };
+              if (cur().type === 'IDENTIFIER') {
+                pName = advance();
+              }
+              while (match('PUNCTUATION', '[')) {
+                if (cur().type === 'INT_LITERAL') advance();
+                expect('PUNCTUATION', ']');
+                pType += '[]';
+              }
+              params.push({ kind: 'Param', dataType: pType, name: pName.value, line: pName.line });
+              if (!match('PUNCTUATION', ',')) break;
+            }
+          }
+          expect('PUNCTUATION', ')');
+          if (match('PUNCTUATION', ';')) {
+            return { kind: 'FunctionPrototype', name: ident.value, returnType, params, line: ident.line };
+          }
+          const body = parseBlock();
+          return { kind: 'FunctionDecl', name: ident.value, returnType, params, body, line: ident.line };
+        }
+
+        function parseFlattenInitializerList() {
+          const items = [];
+          expect('PUNCTUATION', '{');
+          if (cur().value !== '}') {
+            while (true) {
+              if (cur().value === '{') {
+                items.push(...parseFlattenInitializerList());
+              } else {
+                items.push(parseAssignment());
+              }
+              if (!match('PUNCTUATION', ',')) break;
+              if (cur().value === '}') break;
+            }
+          }
+          expect('PUNCTUATION', '}');
+          return items;
+        }
+
+        function parseVarDeclRest(baseType, firstIdent, requireSemi) {
+          const decls = [];
+          let curIdent = firstIdent;
+          let curType = baseType;
+          while (true) {
+            if (match('PUNCTUATION', '[')) {
+              let dim1 = null;
+              if (cur().type === 'INT_LITERAL') {
+                dim1 = parseInt(advance().value, 10);
+              }
+              expect('PUNCTUATION', ']');
+              let dim2 = null;
+              if (match('PUNCTUATION', '[')) {
+                if (cur().type === 'INT_LITERAL') {
+                  dim2 = parseInt(advance().value, 10);
+                }
+                expect('PUNCTUATION', ']');
+              }
+              let initVals = [];
+              if (match('OPERATOR', '=')) {
+                if (cur().value === '{') {
+                  initVals = parseFlattenInitializerList();
+                } else if (cur().type === 'STRING_LITERAL') {
+                  const s = advance().value;
+                  for (let i = 0; i < s.length; i++) {
+                    initVals.push({ kind: 'Literal', dataType: 'char', value: s.charCodeAt(i), line: curIdent.line });
+                  }
+                  initVals.push({ kind: 'Literal', dataType: 'char', value: 0, line: curIdent.line });
+                }
+              }
+              const totalSize = dim2 ? (dim1 || 1) * dim2 : (dim1 || Math.max(initVals.length, 1));
+              decls.push({
+                kind: 'ArrayDecl',
+                dataType: curType.replace(/\*+$/, ''),
+                name: curIdent.value,
+                size: totalSize,
+                cols: dim2 || 0,
+                init: initVals,
+                line: curIdent.line
+              });
+            } else {
+              let initExpr = null;
+              if (match('OPERATOR', '=')) {
+                initExpr = parseAssignment();
+              }
+              decls.push({
+                kind: 'VarDecl',
+                dataType: curType,
+                name: curIdent.value,
+                init: initExpr,
+                line: curIdent.line
+              });
+            }
+            if (!match('PUNCTUATION', ',')) break;
+            curType = baseType.replace(/\*+$/, '');
+            while (match('OPERATOR', '*')) curType += '*';
+            curIdent = expect('IDENTIFIER', undefined, 'variable name');
+          }
+          if (requireSemi) expect('PUNCTUATION', ';');
+          return decls.length === 1 ? decls[0] : { kind: 'DeclList', declarations: decls, line: firstIdent.line };
+        }
+
+        function parseBlock() {
+          const lb = expect('PUNCTUATION', '{');
+          const statements = [];
+          while (cur().type !== 'EOF' && cur().value !== '}') {
+            try {
+              statements.push(parseStatement());
+            } catch (err) {
+              diagnostics.push({ phase: 'Parser', severity: 'error', line: err.line || cur().line, column: err.column || cur().column, message: err.message });
+              synchronize();
+            }
+          }
+          expect('PUNCTUATION', '}');
+          return { kind: 'Block', statements, line: lb.line };
+        }
+
+        function parseStatement() {
+          const t = cur();
+          if (t.value === ';') {
+            advance();
+            return { kind: 'Block', statements: [], line: t.line };
+          }
+          if (t.value === '{') return parseBlock();
+          if (t.type === 'KEYWORD' && TYPE_KEYWORDS.has(t.value)) {
+            const baseType = parseTypeSpec();
+            const ident = expect('IDENTIFIER', undefined, 'variable name');
+            return parseVarDeclRest(baseType, ident, true);
+          }
+          if (t.value === 'if') {
+            advance();
+            expect('PUNCTUATION', '(');
+            const condition = parseExpression();
+            expect('PUNCTUATION', ')');
+            const thenBranch = parseStatement();
+            let elseBranch = null;
+            if (match('KEYWORD', 'else')) {
+              elseBranch = parseStatement();
+            }
+            return { kind: 'IfStmt', condition, thenBranch, elseBranch, line: t.line };
+          }
+          if (t.value === 'switch') {
+            advance();
+            expect('PUNCTUATION', '(');
+            const discriminant = parseExpression();
+            expect('PUNCTUATION', ')');
+            expect('PUNCTUATION', '{');
+            const cases = [];
+            while (cur().type !== 'EOF' && cur().value !== '}') {
+              if (match('KEYWORD', 'case')) {
+                const testExpr = parseExpression();
+                expect('PUNCTUATION', ':');
+                const bodyStmts = [];
+                while (cur().type !== 'EOF' && cur().value !== 'case' && cur().value !== 'default' && cur().value !== '}') {
+                  bodyStmts.push(parseStatement());
+                }
+                cases.push({ kind: 'SwitchCase', test: testExpr, consequent: bodyStmts, line: testExpr.line });
+              } else if (match('KEYWORD', 'default')) {
+                expect('PUNCTUATION', ':');
+                const bodyStmts = [];
+                while (cur().type !== 'EOF' && cur().value !== 'case' && cur().value !== 'default' && cur().value !== '}') {
+                  bodyStmts.push(parseStatement());
+                }
+                cases.push({ kind: 'SwitchCase', test: null, consequent: bodyStmts, line: cur().line });
+              } else {
+                advance();
+              }
+            }
+            expect('PUNCTUATION', '}');
+            return { kind: 'SwitchStmt', discriminant, cases, line: t.line };
+          }
+          if (t.value === 'while') {
+            advance();
+            expect('PUNCTUATION', '(');
+            const condition = parseExpression();
+            expect('PUNCTUATION', ')');
+            const body = parseStatement();
+            return { kind: 'WhileStmt', condition, body, line: t.line };
+          }
+          if (t.value === 'do') {
+            advance();
+            const body = parseStatement();
+            expect('KEYWORD', 'while');
+            expect('PUNCTUATION', '(');
+            const condition = parseExpression();
+            expect('PUNCTUATION', ')');
+            expect('PUNCTUATION', ';');
+            return { kind: 'DoWhileStmt', condition, body, line: t.line };
+          }
+          if (t.value === 'for') {
+            advance();
+            expect('PUNCTUATION', '(');
+            let init = null;
+            if (cur().value !== ';') {
+              if (cur().type === 'KEYWORD' && TYPE_KEYWORDS.has(cur().value)) {
+                const bt = parseTypeSpec();
+                const id = expect('IDENTIFIER', undefined, 'loop variable');
+                init = parseVarDeclRest(bt, id, false);
+              } else {
+                init = parseExpression();
+              }
+            }
+            expect('PUNCTUATION', ';');
+            let condition = null;
+            if (cur().value !== ';') condition = parseExpression();
+            expect('PUNCTUATION', ';');
+            let update = null;
+            if (cur().value !== ')') update = parseExpression();
+            expect('PUNCTUATION', ')');
+            const body = parseStatement();
+            return { kind: 'ForStmt', init, condition, update, body, line: t.line };
+          }
+          if (t.value === 'return') {
+            advance();
+            let arg = null;
+            if (cur().value !== ';') arg = parseExpression();
+            expect('PUNCTUATION', ';');
+            return { kind: 'ReturnStmt', argument: arg, line: t.line };
+          }
+          if (t.value === 'break') {
+            advance();
+            expect('PUNCTUATION', ';');
+            return { kind: 'BreakStmt', line: t.line };
+          }
+          if (t.value === 'continue') {
+            advance();
+            expect('PUNCTUATION', ';');
+            return { kind: 'ContinueStmt', line: t.line };
+          }
+          if (t.value === 'printf' || t.value === 'print' || t.value === 'println' || t.value === 'puts' || t.value === 'putchar') {
+            const fnTok = advance();
+            expect('PUNCTUATION', '(');
+            const args = [];
+            if (cur().value !== ')') {
+              while (true) {
+                args.push(parseAssignment());
+                if (!match('PUNCTUATION', ',')) break;
+              }
+            }
+            expect('PUNCTUATION', ')');
+            expect('PUNCTUATION', ';');
+            return { kind: 'PrintStmt', variant: fnTok.value, args, line: fnTok.line };
+          }
+          const expr = parseExpression();
+          expect('PUNCTUATION', ';');
+          return { kind: 'ExprStmt', expression: expr, line: t.line };
+        }
+
+        function parseExpression() {
+          let left = parseAssignment();
+          while (match('PUNCTUATION', ',')) {
+            const right = parseAssignment();
+            left = { kind: 'SequenceExpr', left, right, line: left.line };
+          }
+          return left;
+        }
+
+        function parseAssignment() {
+          const left = parseTernary();
+          if (cur().type === 'OPERATOR' && ['=', '+=', '-=', '*=', '/=', '%='].includes(cur().value)) {
+            const opTok = advance();
+            let right = parseAssignment();
+            if (opTok.value !== '=') {
+              right = { kind: 'BinaryExpr', operator: opTok.value[0], left, right, line: opTok.line };
+            }
+            return { kind: 'AssignExpr', target: left, value: right, line: opTok.line };
+          }
+          return left;
+        }
+
+        function parseTernary() {
+          const cond = parseLogicalOr();
+          if (match('OPERATOR', '?')) {
+            const consequent = parseExpression();
+            expect('PUNCTUATION', ':');
+            const alternate = parseTernary();
+            return { kind: 'TernaryExpr', condition: cond, consequent, alternate, line: cond.line };
+          }
+          return cond;
+        }
+
+        function parseLogicalOr() {
+          let node = parseLogicalAnd();
+          while (cur().type === 'OPERATOR' && cur().value === '||') {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseLogicalAnd(), line: op.line };
+          }
+          return node;
+        }
+        function parseLogicalAnd() {
+          let node = parseBitwiseOr();
+          while (cur().type === 'OPERATOR' && cur().value === '&&') {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseBitwiseOr(), line: op.line };
+          }
+          return node;
+        }
+        function parseBitwiseOr() {
+          let node = parseBitwiseXor();
+          while (cur().type === 'OPERATOR' && cur().value === '|') {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseBitwiseXor(), line: op.line };
+          }
+          return node;
+        }
+        function parseBitwiseXor() {
+          let node = parseBitwiseAnd();
+          while (cur().type === 'OPERATOR' && cur().value === '^') {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseBitwiseAnd(), line: op.line };
+          }
+          return node;
+        }
+        function parseBitwiseAnd() {
+          let node = parseEquality();
+          while (cur().type === 'OPERATOR' && cur().value === '&') {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseEquality(), line: op.line };
+          }
+          return node;
+        }
+        function parseEquality() {
+          let node = parseRelational();
+          while (cur().type === 'OPERATOR' && (cur().value === '==' || cur().value === '!=')) {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseRelational(), line: op.line };
+          }
+          return node;
+        }
+        function parseRelational() {
+          let node = parseShift();
+          while (cur().type === 'OPERATOR' && ['<', '<=', '>', '>='].includes(cur().value)) {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseShift(), line: op.line };
+          }
+          return node;
+        }
+        function parseShift() {
+          let node = parseAdditive();
+          while (cur().type === 'OPERATOR' && (cur().value === '<<' || cur().value === '>>')) {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseAdditive(), line: op.line };
+          }
+          return node;
+        }
+        function parseAdditive() {
+          let node = parseMultiplicative();
+          while (cur().type === 'OPERATOR' && (cur().value === '+' || cur().value === '-')) {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseMultiplicative(), line: op.line };
+          }
+          return node;
+        }
+        function parseMultiplicative() {
+          let node = parseUnary();
+          while (cur().type === 'OPERATOR' && ['*', '/', '%'].includes(cur().value)) {
+            const op = advance();
+            node = { kind: 'BinaryExpr', operator: op.value, left: node, right: parseUnary(), line: op.line };
+          }
+          return node;
+        }
+        function parseUnary() {
+          if (cur().value === 'sizeof') {
+            const op = advance();
+            expect('PUNCTUATION', '(');
+            let sz = 4;
+            if (cur().type === 'KEYWORD' && TYPE_KEYWORDS.has(cur().value)) {
+              const t = parseTypeSpec();
+              sz = t === 'char' ? 1 : 4;
+            } else {
+              parseExpression();
+            }
+            expect('PUNCTUATION', ')');
+            return { kind: 'Literal', dataType: 'int', value: sz, line: op.line };
+          }
+          if (cur().type === 'OPERATOR' && ['-', '+', '!', '~', '++', '--', '&', '*'].includes(cur().value)) {
+            const op = advance();
+            const operand = parseUnary();
+            if (op.value === '++' || op.value === '--') {
+              return { kind: 'UpdateExpr', operator: op.value, operand, prefix: true, line: op.line };
+            }
+            if (op.value === '&') {
+              return { kind: 'AddressOfExpr', operand, line: op.line };
+            }
+            if (op.value === '*') {
+              return { kind: 'DerefExpr', operand, line: op.line };
+            }
+            return { kind: 'UnaryExpr', operator: op.value, operand, line: op.line };
+          }
+          return parsePostfix();
+        }
+        function parsePostfix() {
+          let node = parsePrimary();
+          while (true) {
+            if (match('PUNCTUATION', '[')) {
+              const idx1 = parseExpression();
+              expect('PUNCTUATION', ']');
+              let idx2 = null;
+              if (match('PUNCTUATION', '[')) {
+                idx2 = parseExpression();
+                expect('PUNCTUATION', ']');
+              }
+              node = { kind: 'ArrayAccess', array: node, index: idx1, index2: idx2, line: node.line };
+            } else if (cur().type === 'OPERATOR' && (cur().value === '++' || cur().value === '--')) {
+              const op = advance();
+              node = { kind: 'UpdateExpr', operator: op.value, operand: node, prefix: false, line: op.line };
+            } else {
+              break;
+            }
+          }
+          return node;
+        }
+        function parsePrimary() {
+          const t = cur();
+          if (t.type === 'INT_LITERAL') {
+            advance();
+            return { kind: 'Literal', dataType: 'int', value: parseInt(t.value, 10), line: t.line };
+          }
+          if (t.type === 'FLOAT_LITERAL') {
+            advance();
+            return { kind: 'Literal', dataType: 'float', value: parseFloat(t.value), line: t.line };
+          }
+          if (t.type === 'CHAR_LITERAL') {
+            advance();
+            return { kind: 'Literal', dataType: 'char', value: t.value ? t.value.charCodeAt(0) : 0, raw: t.value, line: t.line };
+          }
+          if (t.type === 'STRING_LITERAL') {
+            advance();
+            return { kind: 'Literal', dataType: 'string', value: t.value, line: t.line };
+          }
+          if (t.type === 'IDENTIFIER' || (t.type === 'KEYWORD' && BUILTIN_FUNCTIONS[t.value])) {
+            advance();
+            if (match('PUNCTUATION', '(')) {
+              const args = [];
+              if (cur().value !== ')') {
+                while (true) {
+                  args.push(parseAssignment());
+                  if (!match('PUNCTUATION', ',')) break;
+                }
+              }
+              expect('PUNCTUATION', ')');
+              return { kind: 'CallExpr', callee: t.value, args, line: t.line };
+            }
+            return { kind: 'Identifier', name: t.value, line: t.line };
+          }
+          if (match('PUNCTUATION', '(')) {
+            if (cur().type === 'KEYWORD' && TYPE_KEYWORDS.has(cur().value)) {
+              parseTypeSpec();
+              expect('PUNCTUATION', ')');
+              return parseUnary();
+            }
+            const expr = parseExpression();
+            expect('PUNCTUATION', ')');
+            return expr;
+          }
+          const err = new Error(`Unexpected token '${t.value}' in expression`);
+          err.line = t.line; err.column = t.column;
+          throw err;
+        }
+
+        const body = [];
+        while (cur().type !== 'EOF') {
+          try {
+            body.push(parseTopLevel());
+          } catch (err) {
+            diagnostics.push({ phase: 'Parser', severity: 'error', line: err.line || cur().line, column: err.column || cur().column, message: err.message });
+            synchronize();
+          }
+        }
+        return { ast: { kind: 'Program', line: 1, body }, diagnostics };
+      }
+
+      // =========================================================================
+      // 4. STAGE 3: SEMANTIC ANALYZER & MULTI-SCOPE SYMBOL TABLE
+      // =========================================================================
+      function analyzeSemantics(ast) {
+        const symbols = [];
+        const scopes = [];
+        const functions = {};
+        const diagnostics = [];
+        let currentFn = null;
+        let loopOrSwitchDepth = 0;
+        let offsetCounter = 0;
+        const typeSizes = { int: 4, float: 4, char: 1, void: 0 };
+
+        function pushScope(name) {
+          scopes.push({ name, map: {} });
+        }
+        function popScope() {
+          scopes.pop();
+        }
+        function declare(name, category, dataType, line, count = 1, params = []) {
+          const top = scopes[scopes.length - 1];
+          if (top.map[name] && category !== 'function') {
+            diagnostics.push({
+              phase: 'Semantic',
+              severity: 'error',
+              line,
+              column: 1,
+              message: `Redeclaration of '${name}' in scope '${top.name}' (first declared at line ${top.map[name].line})`
+            });
+            return top.map[name];
+          }
+          const base = dataType.replace('[]', '').replace('*', '');
+          const size = (typeSizes[base] !== undefined ? typeSizes[base] : 4) * Math.max(count, 1);
+          const entry = {
+            name,
+            category,
+            dataType,
+            scope: top.name,
+            size,
+            offset: category === 'function' ? 0 : offsetCounter,
+            line,
+            used: 0,
+            params
+          };
+          if (category !== 'function') offsetCounter += size;
+          top.map[name] = entry;
+          symbols.push(entry);
+          return entry;
+        }
+        function lookup(name, line) {
+          for (let i = scopes.length - 1; i >= 0; i--) {
+            if (scopes[i].map[name]) {
+              scopes[i].map[name].used++;
+              return scopes[i].map[name];
+            }
+          }
+          diagnostics.push({
+            phase: 'Semantic',
+            severity: 'error',
+            line,
+            column: 1,
+            message: `Undeclared identifier '${name}'`
+          });
+          return null;
+        }
+
+        function visit(node) {
+          if (!node) return 'void';
+          switch (node.kind) {
+            case 'FunctionPrototype':
+              return 'void';
+            case 'DeclList':
+              node.declarations.forEach(visit);
+              return 'void';
+            case 'VarDecl': {
+              const sym = declare(node.name, 'variable', node.dataType, node.line);
+              if (node.init) {
+                const initType = visit(node.init);
+                sym.used++;
+                if (node.dataType === 'int' && initType === 'float') {
+                  diagnostics.push({
+                    phase: 'Semantic',
+                    severity: 'warning',
+                    line: node.line,
+                    column: 1,
+                    message: `Implicit narrowing conversion from 'float' to 'int' in '${node.name}'`
+                  });
+                }
+              }
+              return node.dataType;
+            }
+            case 'ArrayDecl': {
+              const sym = declare(node.name, 'array', node.dataType + '[]', node.line, node.size);
+              (node.init || []).forEach(item => { visit(item); sym.used++; });
+              if ((node.init || []).length > node.size) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: `Array '${node.name}' initialized with ${node.init.length} elements, exceeding size ${node.size}`
+                });
+              }
+              return node.dataType + '[]';
+            }
+            case 'FunctionDecl': {
+              const prev = currentFn;
+              currentFn = node;
+              pushScope(`fn:${node.name}`);
+              node.params.forEach(p => declare(p.name, 'parameter', p.dataType, p.line));
+              node.body.statements.forEach(visit);
+              popScope();
+              currentFn = prev;
+              return node.returnType;
+            }
+            case 'Block':
+              pushScope(`block@${node.line}`);
+              node.statements.forEach(visit);
+              popScope();
+              return 'void';
+            case 'IfStmt':
+              visit(node.condition);
+              visit(node.thenBranch);
+              if (node.elseBranch) visit(node.elseBranch);
+              return 'void';
+            case 'SwitchStmt':
+              visit(node.discriminant);
+              loopOrSwitchDepth++;
+              (node.cases || []).forEach(c => {
+                if (c.test) visit(c.test);
+                (c.consequent || []).forEach(visit);
+              });
+              loopOrSwitchDepth--;
+              return 'void';
+            case 'WhileStmt':
+            case 'DoWhileStmt':
+              loopOrSwitchDepth++;
+              visit(node.condition);
+              visit(node.body);
+              loopOrSwitchDepth--;
+              return 'void';
+            case 'ForStmt':
+              pushScope(`for@${node.line}`);
+              loopOrSwitchDepth++;
+              if (node.init) visit(node.init);
+              if (node.condition) visit(node.condition);
+              if (node.update) visit(node.update);
+              visit(node.body);
+              loopOrSwitchDepth--;
+              popScope();
+              return 'void';
+            case 'BreakStmt':
+            case 'ContinueStmt':
+              if (loopOrSwitchDepth === 0) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: `'${node.kind === 'BreakStmt' ? 'break' : 'continue'}' statement not within a loop or switch`
+                });
+              }
+              return 'void';
+            case 'ReturnStmt': {
+              const rt = node.argument ? visit(node.argument) : 'void';
+              if (currentFn && currentFn.returnType === 'void' && rt !== 'void') {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: `Void function '${currentFn.name}' should not return a value`
+                });
+              }
+              return rt;
+            }
+            case 'PrintStmt':
+              node.args.forEach(visit);
+              return 'void';
+            case 'ExprStmt':
+              return visit(node.expression);
+            case 'SequenceExpr':
+              visit(node.left);
+              return visit(node.right);
+            case 'TernaryExpr':
+              visit(node.condition);
+              visit(node.consequent);
+              return visit(node.alternate);
+            case 'UpdateExpr':
+            case 'AddressOfExpr':
+            case 'DerefExpr':
+              return visit(node.operand);
+            case 'AssignExpr': {
+              if (!['Identifier', 'ArrayAccess', 'DerefExpr'].includes(node.target.kind)) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: 'Invalid lvalue in assignment target'
+                });
+              }
+              const lt = visit(node.target);
+              const rt = visit(node.value);
+              return lt;
+            }
+            case 'BinaryExpr': {
+              const lt = visit(node.left);
+              const rt = visit(node.right);
+              if ((node.operator === '/' || node.operator === '%') && node.right.kind === 'Literal' && node.right.value === 0) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: 'Division or modulo by constant zero detected at compile time'
+                });
+              }
+              return (lt === 'float' || rt === 'float') ? 'float' : 'int';
+            }
+            case 'UnaryExpr':
+              return visit(node.operand);
+            case 'CallExpr': {
+              const fn = functions[node.callee];
+              const builtin = BUILTIN_FUNCTIONS[node.callee];
+              if (!fn && !builtin) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: `Call to undeclared function '${node.callee}()'`
+                });
+                node.args.forEach(visit);
+                return 'int';
+              }
+              if (fn) {
+                fn.used++;
+                if (fn.params.length !== node.args.length) {
+                  diagnostics.push({
+                    phase: 'Semantic',
+                    severity: 'error',
+                    line: node.line,
+                    column: 1,
+                    message: `Function '${node.callee}' expects ${fn.params.length} argument(s), but ${node.args.length} provided`
+                  });
+                }
+                node.args.forEach(visit);
+                return fn.dataType;
+              }
+              if (builtin && !builtin.variadic && builtin.arity !== undefined && builtin.arity !== node.args.length) {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: `Stdlib function '${node.callee}' expects ${builtin.arity} argument(s), but ${node.args.length} provided`
+                });
+              }
+              node.args.forEach(visit);
+              return builtin.returnType;
+            }
+            case 'ArrayAccess': {
+              const at = visit(node.array);
+              const it = visit(node.index);
+              if (node.index2) visit(node.index2);
+              if (it === 'float') {
+                diagnostics.push({
+                  phase: 'Semantic',
+                  severity: 'error',
+                  line: node.line,
+                  column: 1,
+                  message: 'Array subscript must be an integer expression'
+                });
+              }
+              return at.replace('[]', '');
+            }
+            case 'Identifier': {
+              const sym = lookup(node.name, node.line);
+              return sym ? sym.dataType : 'int';
+            }
+            case 'Literal':
+              return node.dataType;
+            default:
+              return 'int';
+          }
+        }
+
+        pushScope('global');
+        (ast.body || []).forEach(node => {
+          if (node.kind === 'FunctionDecl' || node.kind === 'FunctionPrototype') {
+            const pTypes = node.params.map(p => p.dataType);
+            const entry = declare(node.name, 'function', node.returnType, node.line, 0, pTypes);
+            functions[node.name] = entry;
+          }
+        });
+        (ast.body || []).forEach(visit);
+
+        if (!functions.main) {
+          diagnostics.push({
+            phase: 'Semantic',
+            severity: 'warning',
+            line: 1,
+            column: 1,
+            message: "No 'main()' entry function found."
+          });
+        }
+
+        symbols.forEach(sym => {
+          if ((sym.category === 'variable' || sym.category === 'parameter') && sym.used === 0 && sym.name !== 'main') {
+            diagnostics.push({
+              phase: 'Semantic',
+              severity: 'warning',
+              line: sym.line,
+              column: 1,
+              message: `Variable '${sym.name}' declared in '${sym.scope}' is never read`
+            });
+          }
+        });
+
+        popScope();
+        return { symbols, diagnostics };
+      }
+
+      // =========================================================================
+      // 5. STAGE 4: TAC IR GENERATOR & CONSTANT-FOLDING OPTIMIZER
+      // =========================================================================
+      function formatTac(q) {
+        switch (q.op) {
+          case 'LABEL': return `${q.result}:`;
+          case 'FUNC_BEGIN': return `func begin ${q.result}`;
+          case 'FUNC_END': return `func end ${q.result}`;
+          case 'ASSIGN': return `    ${q.result} = ${q.arg1}`;
+          case 'UNARY': return `    ${q.result} = ${q.arg1}${q.arg2}`;
+          case 'ARR_LOAD': return `    ${q.result} = ${q.arg1}[${q.arg2}]`;
+          case 'ARR_STORE': return `    ${q.result}[${q.arg1}] = ${q.arg2}`;
+          case 'JMP': return `    goto ${q.result}`;
+          case 'JZ': return `    ifFalse ${q.arg1} goto ${q.result}`;
+          case 'JNZ': return `    ifTrue ${q.arg1} goto ${q.result}`;
+          case 'PARAM': return `    param ${q.arg1}`;
+          case 'CALL': return `    ${q.result} = call ${q.arg1}, ${q.arg2}`;
+          case 'PRINT': return `    print ${q.arg1}`;
+          case 'RET': return `    return ${q.arg1 || ''}`.trimEnd();
+          default: return `    ${q.result} = ${q.arg1} ${q.op} ${q.arg2}`;
+        }
+      }
+
+      function generateIR(ast) {
+        const quads = [];
+        let tempCount = 0;
+        let labelCount = 0;
+        const loopStack = [];
+
+        function newTemp() { return `t${tempCount++}`; }
+        function newLabel(prefix = 'L') { return `${prefix}${labelCount++}`; }
+        function emit(op, arg1 = '', arg2 = '', result = '') {
+          quads.push({ op, arg1: String(arg1 ?? ''), arg2: String(arg2 ?? ''), result: String(result ?? '') });
+        }
+
+        function genStmt(node) {
+          if (!node) return;
+          switch (node.kind) {
+            case 'FunctionPrototype':
+              break;
+            case 'DeclList':
+              node.declarations.forEach(genStmt);
+              break;
+            case 'VarDecl':
+              if (node.init) {
+                const rhs = genExpr(node.init);
+                emit('ASSIGN', rhs, '', node.name);
+              } else {
+                emit('ASSIGN', '0', '', node.name);
+              }
+              break;
+            case 'ArrayDecl':
+              (node.init || []).forEach((item, idx) => {
+                const v = genExpr(item);
+                emit('ARR_STORE', idx, v, node.name);
+              });
+              break;
+            case 'FunctionDecl':
+              emit('FUNC_BEGIN', '', '', node.name);
+              node.body.statements.forEach(genStmt);
+              emit('FUNC_END', '', '', node.name);
+              break;
+            case 'Block':
+              node.statements.forEach(genStmt);
+              break;
+            case 'IfStmt': {
+              const cond = genExpr(node.condition);
+              const elseLbl = newLabel('L_else_');
+              const endLbl = newLabel('L_endif_');
+              if (node.elseBranch) {
+                emit('JZ', cond, '', elseLbl);
+                genStmt(node.thenBranch);
+                emit('JMP', '', '', endLbl);
+                emit('LABEL', '', '', elseLbl);
+                genStmt(node.elseBranch);
+                emit('LABEL', '', '', endLbl);
+              } else {
+                emit('JZ', cond, '', endLbl);
+                genStmt(node.thenBranch);
+                emit('LABEL', '', '', endLbl);
+              }
+              break;
+            }
+            case 'SwitchStmt': {
+              const disc = genExpr(node.discriminant);
+              const endLbl = newLabel('L_endswitch_');
+              loopStack.push([endLbl, endLbl]);
+              (node.cases || []).forEach(c => {
+                const nextCase = newLabel('L_case_');
+                if (c.test) {
+                  const tv = genExpr(c.test);
+                  const cmpTmp = newTemp();
+                  emit('==', disc, tv, cmpTmp);
+                  emit('JZ', cmpTmp, '', nextCase);
+                }
+                (c.consequent || []).forEach(genStmt);
+                emit('LABEL', '', '', nextCase);
+              });
+              emit('LABEL', '', '', endLbl);
+              loopStack.pop();
+              break;
+            }
+            case 'WhileStmt': {
+              const sLbl = newLabel('L_while_');
+              const eLbl = newLabel('L_endwhile_');
+              loopStack.push([sLbl, eLbl]);
+              emit('LABEL', '', '', sLbl);
+              const cond = genExpr(node.condition);
+              emit('JZ', cond, '', eLbl);
+              genStmt(node.body);
+              emit('JMP', '', '', sLbl);
+              emit('LABEL', '', '', eLbl);
+              loopStack.pop();
+              break;
+            }
+            case 'DoWhileStmt': {
+              const sLbl = newLabel('L_dowhile_');
+              const eLbl = newLabel('L_enddo_');
+              loopStack.push([sLbl, eLbl]);
+              emit('LABEL', '', '', sLbl);
+              genStmt(node.body);
+              const cond = genExpr(node.condition);
+              emit('JNZ', cond, '', sLbl);
+              emit('LABEL', '', '', eLbl);
+              loopStack.pop();
+              break;
+            }
+            case 'ForStmt': {
+              const sLbl = newLabel('L_for_');
+              const stepLbl = newLabel('L_step_');
+              const eLbl = newLabel('L_endfor_');
+              if (node.init) {
+                if (node.init.kind === 'VarDecl' || node.init.kind === 'DeclList') genStmt(node.init);
+                else genExpr(node.init);
+              }
+              loopStack.push([stepLbl, eLbl]);
+              emit('LABEL', '', '', sLbl);
+              if (node.condition) {
+                const cond = genExpr(node.condition);
+                emit('JZ', cond, '', eLbl);
+              }
+              genStmt(node.body);
+              emit('LABEL', '', '', stepLbl);
+              if (node.update) genExpr(node.update);
+              emit('JMP', '', '', sLbl);
+              emit('LABEL', '', '', eLbl);
+              loopStack.pop();
+              break;
+            }
+            case 'BreakStmt':
+              if (loopStack.length) emit('JMP', '', '', loopStack[loopStack.length - 1][1]);
+              break;
+            case 'ContinueStmt':
+              if (loopStack.length) emit('JMP', '', '', loopStack[loopStack.length - 1][0]);
+              break;
+            case 'ReturnStmt': {
+              const rv = node.argument ? genExpr(node.argument) : '';
+              emit('RET', rv, '', '');
+              break;
+            }
+            case 'PrintStmt':
+              node.args.forEach(a => {
+                const v = genExpr(a);
+                emit('PRINT', v, '', '');
+              });
+              break;
+            case 'ExprStmt':
+              genExpr(node.expression);
+              break;
+          }
+        }
+
+        function genExpr(node) {
+          if (!node) return '0';
+          switch (node.kind) {
+            case 'Literal':
+              return node.dataType === 'string' ? `"${node.value.replace(/\n/g, '\\n')}"` : String(node.value);
+            case 'Identifier':
+              return node.name;
+            case 'SequenceExpr':
+              genExpr(node.left);
+              return genExpr(node.right);
+            case 'TernaryExpr': {
+              const cond = genExpr(node.condition);
+              const tVal = genExpr(node.consequent);
+              const fVal = genExpr(node.alternate);
+              const tmp = newTemp();
+              emit('?:', cond, `${tVal}:${fVal}`, tmp);
+              return tmp;
+            }
+            case 'UpdateExpr': {
+              const opnd = genExpr(node.operand);
+              const tmp = newTemp();
+              emit(node.operator === '++' ? '+' : '-', opnd, '1', tmp);
+              if (node.operand.kind === 'Identifier') {
+                emit('ASSIGN', tmp, '', node.operand.name);
+              }
+              return tmp;
+            }
+            case 'AddressOfExpr': {
+              const opnd = genExpr(node.operand);
+              const tmp = newTemp();
+              emit('UNARY', '&', opnd, tmp);
+              return tmp;
+            }
+            case 'DerefExpr': {
+              const opnd = genExpr(node.operand);
+              const tmp = newTemp();
+              emit('UNARY', '*', opnd, tmp);
+              return tmp;
+            }
+            case 'ArrayAccess': {
+              const arrName = node.array.name || genExpr(node.array);
+              const idx = genExpr(node.index);
+              const tmp = newTemp();
+              emit('ARR_LOAD', arrName, idx, tmp);
+              return tmp;
+            }
+            case 'AssignExpr': {
+              const rhs = genExpr(node.value);
+              if (node.target.kind === 'Identifier') {
+                emit('ASSIGN', rhs, '', node.target.name);
+                return node.target.name;
+              }
+              if (node.target.kind === 'ArrayAccess') {
+                const idx = genExpr(node.target.index);
+                emit('ARR_STORE', idx, rhs, node.target.array.name);
+                return rhs;
+              }
+              if (node.target.kind === 'DerefExpr') {
+                const ptr = genExpr(node.target.operand);
+                emit('ASSIGN', rhs, '', `*${ptr}`);
+                return rhs;
+              }
+              return rhs;
+            }
+            case 'UnaryExpr': {
+              const opnd = genExpr(node.operand);
+              const tmp = newTemp();
+              emit('UNARY', node.operator, opnd, tmp);
+              return tmp;
+            }
+            case 'BinaryExpr': {
+              const l = genExpr(node.left);
+              const r = genExpr(node.right);
+              const tmp = newTemp();
+              emit(node.operator, l, r, tmp);
+              return tmp;
+            }
+            case 'CallExpr': {
+              const vals = node.args.map(genExpr);
+              vals.forEach(v => emit('PARAM', v, '', ''));
+              const tmp = newTemp();
+              emit('CALL', node.callee, vals.length, tmp);
+              return tmp;
+            }
+            default:
+              return '0';
+          }
+        }
+
+        (ast.body || []).forEach(genStmt);
+        return quads;
+      }
+
+      function optimizeIR(quads, enabled) {
+        if (!enabled) {
+          return { optimized: quads.slice(), stats: { folded: 0, removed: 0 } };
+        }
+        let folded = 0;
+        const constMap = {};
+        const stage1 = [];
+        const isNum = s => s !== '' && !isNaN(Number(s)) && !s.startsWith('"');
+
+        for (const q of quads) {
+          if (['LABEL', 'JMP', 'JZ', 'JNZ', 'FUNC_BEGIN', 'FUNC_END', 'CALL'].includes(q.op)) {
+            for (const k in constMap) delete constMap[k];
+            stage1.push({ ...q });
+            continue;
+          }
+          const a1 = (q.arg1 && q.arg1.startsWith('t') && constMap[q.arg1] !== undefined) ? constMap[q.arg1] : q.arg1;
+          const a2 = (q.arg2 && q.arg2.startsWith('t') && constMap[q.arg2] !== undefined) ? constMap[q.arg2] : q.arg2;
+
+          if (['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', '<<', '>>', '&', '|', '^'].includes(q.op) && isNum(a1) && isNum(a2)) {
+            const n1 = Number(a1), n2 = Number(a2);
+            let res = null;
+            if (q.op === '+') res = n1 + n2;
+            else if (q.op === '-') res = n1 - n2;
+            else if (q.op === '*') res = n1 * n2;
+            else if (q.op === '/' && n2 !== 0) res = Math.trunc(n1 / n2);
+            else if (q.op === '%' && n2 !== 0) res = n1 % n2;
+            else if (q.op === '<') res = n1 < n2 ? 1 : 0;
+            else if (q.op === '<=') res = n1 <= n2 ? 1 : 0;
+            else if (q.op === '>') res = n1 > n2 ? 1 : 0;
+            else if (q.op === '>=') res = n1 >= n2 ? 1 : 0;
+            else if (q.op === '==') res = n1 === n2 ? 1 : 0;
+            else if (q.op === '!=') res = n1 !== n2 ? 1 : 0;
+            else if (q.op === '<<') res = n1 << n2;
+            else if (q.op === '>>') res = n1 >> n2;
+            else if (q.op === '&') res = n1 & n2;
+            else if (q.op === '|') res = n1 | n2;
+            else if (q.op === '^') res = n1 ^ n2;
+
+            if (res !== null) {
+              folded++;
+              const sRes = String(res);
+              if (q.result && q.result.startsWith('t')) constMap[q.result] = sRes;
+              stage1.push({ op: 'ASSIGN', arg1: sRes, arg2: '', result: q.result });
+              continue;
+            }
+          }
+
+          if (q.op === 'ASSIGN' && isNum(a1) && q.result.startsWith('t')) {
+            constMap[q.result] = a1;
+          }
+          stage1.push({ op: q.op, arg1: a1, arg2: a2, result: q.result });
+        }
+
+        const usedTemps = new Set();
+        stage1.forEach(q => {
+          if (q.arg1 && q.arg1.startsWith('t')) usedTemps.add(q.arg1);
+          if (q.arg2 && q.arg2.startsWith('t')) usedTemps.add(q.arg2);
+        });
+
+        let removed = 0;
+        const optimized = stage1.filter(q => {
+          if (q.op === 'ASSIGN' && q.result && q.result.startsWith('t') && !usedTemps.has(q.result)) {
+            removed++;
+            return false;
+          }
+          return true;
+        });
+
+        return { optimized, stats: { folded, removed } };
+      }
+
+      // =========================================================================
+      // 6. STAGE 5: TARGET CODE GENERATOR (x86-64 ASSEMBLY & VM BYTECODE)
+      // =========================================================================
+      function generateTargets(quads, symbols) {
+        const asmLines = [
+          '; ==========================================================',
+          '; Tiny-C Target Output: x86-64 System V Intel NASM Assembly',
+          '; ==========================================================',
+          'section .data',
+          '    fmt_int: db "%ld", 10, 0',
+          '    fmt_str: db "%s", 0'
+        ];
+        symbols.forEach(sym => {
+          if (sym.scope === 'global' && (sym.category === 'variable' || sym.category === 'array')) {
+            asmLines.push(`    ${sym.name}: times ${Math.max(Math.floor(sym.size / 4), 1)} dq 0`);
+          }
+        });
+        asmLines.push('', 'section .text', '    global main', '    extern printf, scanf', '');
+
+        let varOffsets = {};
+        let nextOffset = 8;
+        function loc(opnd) {
+          if (!opnd) return '0';
+          if (!isNaN(Number(opnd)) || opnd.startsWith('"')) return opnd;
+          if (!varOffsets[opnd]) {
+            varOffsets[opnd] = nextOffset;
+            nextOffset += 8;
+          }
+          return `QWORD [rbp - ${varOffsets[opnd]}]`;
+        }
+
+        const bytecode = [];
+        let addr = 0;
+        function emitBc(opcode, operand = '') {
+          bytecode.push({ addr: addr++, opcode, operand: String(operand) });
+        }
+
+        quads.forEach(q => {
+          if (q.op === 'FUNC_BEGIN') {
+            varOffsets = {};
+            nextOffset = 8;
+            asmLines.push(`${q.result}:`, '    push rbp', '    mov rbp, rsp', '    sub rsp, 128');
+            emitBc('FUNC', q.result);
+          } else if (q.op === 'FUNC_END') {
+            asmLines.push(`.L_exit_${q.result}:`, '    mov rsp, rbp', '    pop rbp', '    ret', '');
+          } else if (q.op === 'LABEL') {
+            asmLines.push(`.${q.result}:`);
+            emitBc('LABEL', q.result);
+          } else if (q.op === 'ASSIGN') {
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, `    mov ${loc(q.result)}, rax`);
+            emitBc('PUSH', q.arg1);
+            emitBc('STORE', q.result);
+          } else if (['+', '-', '*'].includes(q.op)) {
+            const inst = { '+': 'add', '-': 'sub', '*': 'imul' }[q.op];
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, `    ${inst} rax, ${loc(q.arg2)}`, `    mov ${loc(q.result)}, rax`);
+            emitBc('LOAD', q.arg1);
+            emitBc('LOAD', q.arg2);
+            emitBc({ '+': 'ADD', '-': 'SUB', '*': 'MUL' }[q.op], '');
+            emitBc('STORE', q.result);
+          } else if (q.op === '/' || q.op === '%') {
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, '    cqo', `    mov rcx, ${loc(q.arg2)}`, '    idiv rcx');
+            asmLines.push(`    mov ${loc(q.result)}, ${q.op === '/' ? 'rax' : 'rdx'}`);
+            emitBc('LOAD', q.arg1);
+            emitBc('LOAD', q.arg2);
+            emitBc(q.op === '/' ? 'DIV' : 'MOD', '');
+            emitBc('STORE', q.result);
+          } else if (['<', '<=', '>', '>=', '==', '!=', '&', '|', '^', '<<', '>>', '?:'].includes(q.op)) {
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, `    cmp rax, ${loc(q.arg2)}`, `    mov ${loc(q.result)}, rax`);
+            emitBc('LOAD', q.arg1);
+            emitBc('LOAD', q.arg2);
+            emitBc(`OP_${q.op}`, '');
+            emitBc('STORE', q.result);
+          } else if (q.op === 'ARR_LOAD') {
+            asmLines.push(`    mov rcx, ${loc(q.arg2)}`, `    mov rax, QWORD [rbp - 64 + rcx*8]`, `    mov ${loc(q.result)}, rax`);
+            emitBc('LOAD_IDX', `${q.arg1}[${q.arg2}]`);
+            emitBc('STORE', q.result);
+          } else if (q.op === 'ARR_STORE') {
+            asmLines.push(`    mov rcx, ${loc(q.arg1)}`, `    mov rax, ${loc(q.arg2)}`, `    mov QWORD [rbp - 64 + rcx*8], rax`);
+            emitBc('STORE_IDX', `${q.result}[${q.arg1}] = ${q.arg2}`);
+          } else if (q.op === 'JZ') {
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, '    cmp rax, 0', `    je .${q.result}`);
+            emitBc('LOAD', q.arg1);
+            emitBc('JZ', q.result);
+          } else if (q.op === 'JNZ') {
+            asmLines.push(`    mov rax, ${loc(q.arg1)}`, '    cmp rax, 0', `    jne .${q.result}`);
+            emitBc('LOAD', q.arg1);
+            emitBc('JNZ', q.result);
+          } else if (q.op === 'JMP') {
+            asmLines.push(`    jmp .${q.result}`);
+            emitBc('JMP', q.result);
+          } else if (q.op === 'PARAM') {
+            asmLines.push(`    mov rdi, ${loc(q.arg1)} ; arg`);
+            emitBc('PARAM', q.arg1);
+          } else if (q.op === 'CALL') {
+            asmLines.push(`    call ${q.arg1}`, `    mov ${loc(q.result)}, rax`);
+            emitBc('CALL', `${q.arg1}/${q.arg2}`);
+            emitBc('STORE', q.result);
+          } else if (q.op === 'PRINT') {
+            asmLines.push('    lea rdi, [rel fmt_int]', `    mov rsi, ${loc(q.arg1)}`, '    xor eax, eax', '    call printf');
+            emitBc('LOAD', q.arg1);
+            emitBc('SYSCALL_PRINT', '');
+          } else if (q.op === 'RET') {
+            if (q.arg1) asmLines.push(`    mov rax, ${loc(q.arg1)}`);
+            asmLines.push('    mov rsp, rbp', '    pop rbp', '    ret');
+            if (q.arg1) emitBc('LOAD', q.arg1);
+            emitBc('RET', '');
+          }
+        });
+        emitBc('HALT', '0');
+        return { assembly: asmLines.join('\n'), bytecode };
+      }
+
+      // =========================================================================
+      // 7. STAGE 6: VIRTUAL MACHINE (WITH STDIN, POINTERS, 2D ARRAYS & STDLIB)
+      // =========================================================================
+      function executeVM(ast, stdinText = '', maxSteps = 25000) {
+        let steps = 0;
+        const stdout = [];
+        const trace = [];
+        const functions = {};
+        const globalEnv = {};
+        const arrayMeta = {};
+        const callStack = [];
+
+        // Tokenized & character stdin stream for scanf / getchar / gets
+        const stdinTokens = (stdinText || '').trim() ? (stdinText || '').trim().split(/\s+/) : [];
+        let stdinTokIdx = 0;
+        let stdinCharIdx = 0;
+
+        function cloneVars(env) {
+          const out = {};
+          Object.keys(env).forEach(k => {
+            const v = env[k];
+            if (Array.isArray(v)) out[k] = v.slice();
+            else if (v && typeof v === 'object' && v.__ptr) out[k] = `&${v.target}`;
+            else out[k] = v;
+          });
+          return out;
+        }
+
+        function recordStep(line, description) {
+          steps++;
+          if (steps > maxSteps) {
+            throw new Error(`Execution exceeded ${maxSteps} steps limit (infinite loop guard).`);
+          }
+          if (trace.length < 350) {
+            const activeEnv = callStack.length ? callStack[callStack.length - 1].locals : globalEnv;
+            trace.push({
+              step: steps,
+              line: line || 1,
+              description,
+              frame: callStack.length ? callStack[callStack.length - 1].name : 'global',
+              locals: cloneVars(activeEnv),
+              stdout: stdout.join('')
+            });
+          }
+        }
+
+        function curEnv() {
+          return callStack.length ? callStack[callStack.length - 1].locals : globalEnv;
+        }
+        function resolveRef(node) {
+          if (node.kind === 'Identifier') {
+            for (let i = callStack.length - 1; i >= 0; i--) {
+              if (node.name in callStack[i].locals) {
+                return { env: callStack[i].locals, key: node.name };
+              }
+            }
+            return { env: globalEnv, key: node.name };
+          }
+          if (node.kind === 'ArrayAccess') {
+            const arrName = node.array.name;
+            const arr = getVar(arrName);
+            const idx1 = Math.trunc(evalExpr(node.index));
+            const cols = arrayMeta[arrName] || 0;
+            const idx = node.index2 ? (idx1 * cols + Math.trunc(evalExpr(node.index2))) : idx1;
+            return { env: arr, key: idx };
+          }
+          if (node.kind === 'DerefExpr') {
+            const ptr = evalExpr(node.operand);
+            if (ptr && ptr.__ptr) {
+              return { env: ptr.env, key: ptr.key };
+            }
+          }
+          return null;
+        }
+
+        function getVar(name) {
+          for (let i = callStack.length - 1; i >= 0; i--) {
+            if (name in callStack[i].locals) return callStack[i].locals[name];
+          }
+          if (name in globalEnv) return globalEnv[name];
+          return 0;
+        }
+        function setVar(name, val) {
+          for (let i = callStack.length - 1; i >= 0; i--) {
+            if (name in callStack[i].locals) {
+              callStack[i].locals[name] = val;
+              return;
+            }
+          }
+          if (name in globalEnv && !callStack.length) {
+            globalEnv[name] = val;
+          } else if (callStack.length) {
+            callStack[callStack.length - 1].locals[name] = val;
+          } else {
+            globalEnv[name] = val;
+          }
+        }
+
+        function formatPrintf(fmt, args) {
+          let argIdx = 0;
+          return String(fmt).replace(/%(?:\.(\d+))?(ld|lf|[difcsx%])/g, (match, prec, spec) => {
+            if (spec === '%') return '%';
+            const val = args[argIdx++];
+            if (val === undefined) return '';
+            if (spec === 'd' || spec === 'i' || spec === 'ld') return String(Math.trunc(Number(val) || 0));
+            if (spec === 'x') return (Math.trunc(Number(val) || 0) >>> 0).toString(16);
+            if (spec === 'f' || spec === 'lf') {
+              const p = prec !== undefined ? parseInt(prec, 10) : 2;
+              return Number(val || 0).toFixed(p);
+            }
+            if (spec === 'c') {
+              return typeof val === 'number' ? String.fromCharCode(val) : String(val)[0] || '';
+            }
+            if (spec === 's') {
+              if (Array.isArray(val)) {
+                const chars = [];
+                for (let k = 0; k < val.length && val[k] !== 0; k++) {
+                  chars.push(typeof val[k] === 'number' ? String.fromCharCode(val[k]) : val[k]);
+                }
+                return chars.join('');
+              }
+              return String(val);
+            }
+            return String(val);
+          });
+        }
+
+        function callBuiltin(name, argNodes, line) {
+          if (name === 'scanf') {
+            if (!argNodes.length) return 0;
+            const fmt = String(evalExpr(argNodes[0]));
+            const specs = fmt.match(/%(?:ld|lf|[difcs])/g) || [];
+            let assigned = 0;
+            for (let i = 1; i < argNodes.length; i++) {
+              const argNode = argNodes[i];
+              const ref = argNode.kind === 'AddressOfExpr' ? resolveRef(argNode.operand) : resolveRef(argNode);
+              if (!ref) continue;
+              if (stdinTokIdx >= stdinTokens.length) break;
+              const rawTok = stdinTokens[stdinTokIdx++];
+              const spec = specs[i - 1] || '%d';
+              if (spec === '%f' || spec === '%lf') {
+                ref.env[ref.key] = parseFloat(rawTok) || 0;
+              } else if (spec === '%c') {
+                ref.env[ref.key] = rawTok.charCodeAt(0) || 0;
+              } else if (spec === '%s') {
+                if (Array.isArray(ref.env[ref.key])) {
+                  const arr = ref.env[ref.key];
+                  for (let c = 0; c < rawTok.length && c < arr.length - 1; c++) arr[c] = rawTok.charCodeAt(c);
+                  arr[Math.min(rawTok.length, arr.length - 1)] = 0;
+                } else {
+                  ref.env[ref.key] = rawTok;
+                }
+              } else {
+                ref.env[ref.key] = parseInt(rawTok, 10) || 0;
+              }
+              assigned++;
+            }
+            recordStep(line, `scanf read ${assigned} value(s) from stdin`);
+            return assigned;
+          }
+
+          const vals = argNodes.map(evalExpr);
+          switch (name) {
+            case 'printf': {
+              const out = vals.length ? formatPrintf(vals[0], vals.slice(1)) : '';
+              stdout.push(out);
+              recordStep(line, `printf -> ${JSON.stringify(out)}`);
+              return out.length;
+            }
+            case 'puts':
+            case 'println': {
+              const s = vals.map(v => Array.isArray(v) ? formatPrintf('%s', [v]) : String(v)).join(' ') + '\n';
+              stdout.push(s);
+              recordStep(line, `puts -> ${JSON.stringify(s.trim())}`);
+              return 0;
+            }
+            case 'print': {
+              const s = vals.join(' ') + '\n';
+              stdout.push(s);
+              return 0;
+            }
+            case 'putchar': {
+              const ch = typeof vals[0] === 'number' ? String.fromCharCode(vals[0]) : String(vals[0] || '');
+              stdout.push(ch);
+              return vals[0] || 0;
+            }
+            case 'getchar': {
+              if (stdinCharIdx < stdinText.length) {
+                return stdinText.charCodeAt(stdinCharIdx++);
+              }
+              return -1;
+            }
+            case 'sqrt': return Math.sqrt(Number(vals[0]) || 0);
+            case 'pow': return Math.pow(Number(vals[0]) || 0, Number(vals[1]) || 0);
+            case 'abs': return Math.trunc(Math.abs(Number(vals[0]) || 0));
+            case 'fabs': return Math.abs(Number(vals[0]) || 0);
+            case 'floor': return Math.floor(Number(vals[0]) || 0);
+            case 'ceil': return Math.ceil(Number(vals[0]) || 0);
+            case 'round': return Math.round(Number(vals[0]) || 0);
+            case 'sin': return Math.sin(Number(vals[0]) || 0);
+            case 'cos': return Math.cos(Number(vals[0]) || 0);
+            case 'tan': return Math.tan(Number(vals[0]) || 0);
+            case 'log': return Math.log(Number(vals[0]) || 1);
+            case 'exp': return Math.exp(Number(vals[0]) || 0);
+            case 'fmod': return (Number(vals[0]) || 0) % (Number(vals[1]) || 1);
+            case 'min': return Math.min(Number(vals[0]) || 0, Number(vals[1]) || 0);
+            case 'max': return Math.max(Number(vals[0]) || 0, Number(vals[1]) || 0);
+            case 'rand': return Math.floor(Math.random() * 32767);
+            case 'srand': return 0;
+            case 'atoi': return parseInt(String(vals[0]), 10) || 0;
+            case 'atof': return parseFloat(String(vals[0])) || 0.0;
+            case 'strlen': {
+              const s = Array.isArray(vals[0]) ? formatPrintf('%s', [vals[0]]) : String(vals[0] || '');
+              return s.length;
+            }
+            case 'strcmp': {
+              const a = Array.isArray(vals[0]) ? formatPrintf('%s', [vals[0]]) : String(vals[0] || '');
+              const b = Array.isArray(vals[1]) ? formatPrintf('%s', [vals[1]]) : String(vals[1] || '');
+              return a === b ? 0 : (a < b ? -1 : 1);
+            }
+            case 'toupper': return String.fromCharCode(Number(vals[0]) || 0).toUpperCase().charCodeAt(0);
+            case 'tolower': return String.fromCharCode(Number(vals[0]) || 0).toLowerCase().charCodeAt(0);
+            case 'isdigit': {
+              const c = Number(vals[0]) || 0;
+              return (c >= 48 && c <= 57) ? 1 : 0;
+            }
+            case 'isalpha': {
+              const c = Number(vals[0]) || 0;
+              return ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) ? 1 : 0;
+            }
+            case 'exit':
+              throw { type: 'EXIT', code: Math.trunc(Number(vals[0]) || 0) };
+            default:
+              return 0;
+          }
+        }
+
+        function callFunction(name, argNodes, line) {
+          if (BUILTIN_FUNCTIONS[name] && !functions[name]) {
+            return callBuiltin(name, argNodes, line);
+          }
+          const fn = functions[name];
+          if (!fn) throw new Error(`Runtime Error: Undefined function '${name}' at line ${line}`);
+          const args = argNodes.map(evalExpr);
+          const locals = {};
+          fn.params.forEach((p, idx) => {
+            locals[p.name] = args[idx] !== undefined ? args[idx] : 0;
+          });
+          callStack.push({ name, locals, line });
+          recordStep(fn.line, `Call ${name}(${args.map(a => a && a.__ptr ? '&' + a.target : a).join(', ')})`);
+          let retVal = 0;
+          try {
+            execStmt(fn.body);
+          } catch (sig) {
+            if (sig && sig.type === 'RETURN') {
+              retVal = sig.value;
+            } else {
+              throw sig;
+            }
+          } finally {
+            callStack.pop();
+          }
+          return retVal;
+        }
+
+        function execStmt(node) {
+          if (!node) return;
+          switch (node.kind) {
+            case 'FunctionPrototype':
+              break;
+            case 'DeclList':
+              node.declarations.forEach(execStmt);
+              break;
+            case 'VarDecl': {
+              let val = node.init ? evalExpr(node.init) : 0;
+              if (node.dataType === 'int' && typeof val === 'number') val = Math.trunc(val);
+              curEnv()[node.name] = val;
+              recordStep(node.line, `${node.dataType} ${node.name} = ${val && val.__ptr ? '&' + val.target : val}`);
+              break;
+            }
+            case 'ArrayDecl': {
+              const arr = new Array(node.size).fill(0);
+              if (node.cols) arrayMeta[node.name] = node.cols;
+              (node.init || []).forEach((expr, idx) => {
+                if (idx < node.size) arr[idx] = evalExpr(expr);
+              });
+              curEnv()[node.name] = arr;
+              recordStep(node.line, `${node.dataType} ${node.name}[${node.size}] = [${arr.slice(0, 8).join(', ')}${arr.length > 8 ? '...' : ''}]`);
+              break;
+            }
+            case 'Block':
+              node.statements.forEach(execStmt);
+              break;
+            case 'IfStmt': {
+              const cond = evalExpr(node.condition);
+              recordStep(node.line, `if (${cond}) -> ${cond ? 'true' : 'false'}`);
+              if (cond) execStmt(node.thenBranch);
+              else if (node.elseBranch) execStmt(node.elseBranch);
+              break;
+            }
+            case 'SwitchStmt': {
+              const disc = evalExpr(node.discriminant);
+              recordStep(node.line, `switch (${disc})`);
+              let matched = false;
+              let defaultCase = null;
+              try {
+                for (const c of (node.cases || [])) {
+                  if (c.test === null) {
+                    defaultCase = c;
+                    if (matched) {
+                      for (const st of c.consequent) execStmt(st);
+                    }
+                  } else {
+                    const tv = evalExpr(c.test);
+                    if (matched || tv === disc) {
+                      matched = true;
+                      for (const st of c.consequent) execStmt(st);
+                    }
+                  }
+                }
+                if (!matched && defaultCase) {
+                  for (const st of defaultCase.consequent) execStmt(st);
+                }
+              } catch (sig) {
+                if (sig && sig.type === 'BREAK') { /* exit switch */ }
+                else throw sig;
+              }
+              break;
+            }
+            case 'WhileStmt':
+              while (true) {
+                const cond = evalExpr(node.condition);
+                recordStep(node.line, `while (${cond})`);
+                if (!cond) break;
+                try {
+                  execStmt(node.body);
+                } catch (sig) {
+                  if (sig && sig.type === 'CONTINUE') continue;
+                  if (sig && sig.type === 'BREAK') break;
+                  throw sig;
+                }
+              }
+              break;
+            case 'DoWhileStmt':
+              while (true) {
+                try {
+                  execStmt(node.body);
+                } catch (sig) {
+                  if (sig && sig.type === 'CONTINUE') { /* continue */ }
+                  else if (sig && sig.type === 'BREAK') break;
+                  else throw sig;
+                }
+                const cond = evalExpr(node.condition);
+                recordStep(node.line, `do-while (${cond})`);
+                if (!cond) break;
+              }
+              break;
+            case 'ForStmt':
+              if (node.init) {
+                if (node.init.kind === 'VarDecl' || node.init.kind === 'DeclList') execStmt(node.init);
+                else evalExpr(node.init);
+              }
+              while (true) {
+                const cond = node.condition ? evalExpr(node.condition) : 1;
+                recordStep(node.line, `for cond -> ${cond}`);
+                if (!cond) break;
+                try {
+                  execStmt(node.body);
+                } catch (sig) {
+                  if (sig && sig.type === 'CONTINUE') { /* continue to update */ }
+                  else if (sig && sig.type === 'BREAK') break;
+                  else throw sig;
+                }
+                if (node.update) evalExpr(node.update);
+              }
+              break;
+            case 'BreakStmt':
+              recordStep(node.line, 'break');
+              throw { type: 'BREAK' };
+            case 'ContinueStmt':
+              recordStep(node.line, 'continue');
+              throw { type: 'CONTINUE' };
+            case 'ReturnStmt': {
+              const val = node.argument ? evalExpr(node.argument) : 0;
+              recordStep(node.line, `return ${val}`);
+              throw { type: 'RETURN', value: val };
+            }
+            case 'PrintStmt':
+              callBuiltin(node.variant, node.args, node.line);
+              break;
+            case 'ExprStmt': {
+              const v = evalExpr(node.expression);
+              recordStep(node.line, `expr -> ${v && v.__ptr ? '&' + v.target : v}`);
+              break;
+            }
+          }
+        }
+
+        function evalExpr(node) {
+          if (!node) return 0;
+          switch (node.kind) {
+            case 'Literal':
+              return node.value;
+            case 'Identifier':
+              return getVar(node.name);
+            case 'SequenceExpr':
+              evalExpr(node.left);
+              return evalExpr(node.right);
+            case 'TernaryExpr':
+              return evalExpr(node.condition) ? evalExpr(node.consequent) : evalExpr(node.alternate);
+            case 'AddressOfExpr': {
+              const ref = resolveRef(node.operand);
+              if (!ref) throw new Error(`Cannot take address at line ${node.line}`);
+              return { __ptr: true, env: ref.env, key: ref.key, target: String(ref.key) };
+            }
+            case 'DerefExpr': {
+              const ptr = evalExpr(node.operand);
+              if (!ptr || !ptr.__ptr) throw new Error(`Invalid pointer dereference at line ${node.line}`);
+              return ptr.env[ptr.key];
+            }
+            case 'UpdateExpr': {
+              const ref = resolveRef(node.operand);
+              if (!ref) return 0;
+              const oldVal = Number(ref.env[ref.key]) || 0;
+              const newVal = node.operator === '++' ? oldVal + 1 : oldVal - 1;
+              ref.env[ref.key] = newVal;
+              return node.prefix ? newVal : oldVal;
+            }
+            case 'ArrayAccess': {
+              const arrName = node.array.name;
+              const arr = getVar(arrName);
+              const idx1 = Math.trunc(evalExpr(node.index));
+              const cols = arrayMeta[arrName] || 0;
+              const idx = node.index2 ? (idx1 * cols + Math.trunc(evalExpr(node.index2))) : idx1;
+              if (typeof arr === 'string') {
+                return idx >= 0 && idx < arr.length ? arr.charCodeAt(idx) : 0;
+              }
+              if (!Array.isArray(arr) || idx < 0 || idx >= arr.length) {
+                throw new Error(`Runtime Error: Array index ${idx} out of bounds at line ${node.line}`);
+              }
+              return arr[idx];
+            }
+            case 'AssignExpr': {
+              const val = evalExpr(node.value);
+              const ref = resolveRef(node.target);
+              if (!ref) throw new Error(`Invalid assignment target at line ${node.line}`);
+              ref.env[ref.key] = val;
+              return val;
+            }
+            case 'UnaryExpr': {
+              const v = evalExpr(node.operand);
+              if (node.operator === '-') return -v;
+              if (node.operator === '+') return +v;
+              if (node.operator === '!') return v ? 0 : 1;
+              if (node.operator === '~') return ~v;
+              return v;
+            }
+            case 'BinaryExpr': {
+              const op = node.operator;
+              const l = evalExpr(node.left);
+              if (op === '&&') return (l && evalExpr(node.right)) ? 1 : 0;
+              if (op === '||') return (l || evalExpr(node.right)) ? 1 : 0;
+              const r = evalExpr(node.right);
+              if (op === '+') return l + r;
+              if (op === '-') return l - r;
+              if (op === '*') return l * r;
+              if (op === '/') {
+                if (r === 0) throw new Error(`Runtime Error: Division by zero at line ${node.line}`);
+                return Number.isInteger(l) && Number.isInteger(r) ? Math.trunc(l / r) : l / r;
+              }
+              if (op === '%') {
+                if (r === 0) throw new Error(`Runtime Error: Modulo by zero at line ${node.line}`);
+                return Math.trunc(l) % Math.trunc(r);
+              }
+              if (op === '<') return l < r ? 1 : 0;
+              if (op === '<=') return l <= r ? 1 : 0;
+              if (op === '>') return l > r ? 1 : 0;
+              if (op === '>=') return l >= r ? 1 : 0;
+              if (op === '==') return l === r ? 1 : 0;
+              if (op === '!=') return l !== r ? 1 : 0;
+              if (op === '&') return l & r;
+              if (op === '|') return l | r;
+              if (op === '^') return l ^ r;
+              if (op === '<<') return l << r;
+              if (op === '>>') return l >> r;
+              return 0;
+            }
+            case 'CallExpr':
+              return callFunction(node.callee, node.args, node.line);
+            default:
+              return 0;
+          }
+        }
+
+        let exitCode = 0;
+        let runtimeError = null;
+        try {
+          (ast.body || []).forEach(node => {
+            if (node.kind === 'FunctionDecl') functions[node.name] = node;
+            else if (node.kind !== 'FunctionPrototype') execStmt(node);
+          });
+          if (functions.main) {
+            const res = callFunction('main', [], functions.main.line);
+            exitCode = typeof res === 'number' ? Math.trunc(res) : 0;
+          }
+        } catch (err) {
+          if (err && err.type === 'EXIT') {
+            exitCode = err.code;
+          } else {
+            runtimeError = err.message || String(err);
+            exitCode = 1;
+          }
+        }
+
+        return {
+          output: stdout.join(''),
+          exitCode,
+          stepsExecuted: steps,
+          error: runtimeError,
+          trace
+        };
+      }
+
+      // =========================================================================
+      // 8. UI STATE, DOM REFS & RENDERING PIPELINE
+      // =========================================================================
+      const codeEditor = document.getElementById('codeEditor');
+      const lineNumbers = document.getElementById('lineNumbers');
+      const exampleSelect = document.getElementById('exampleSelect');
+      const optToggle = document.getElementById('optToggle');
+      const compileRunBtn = document.getElementById('compileRunBtn');
+      const saveSnippetBtn = document.getElementById('saveSnippetBtn');
+      const exportBtn = document.getElementById('exportBtn');
+      const clearCodeBtn = document.getElementById('clearCodeBtn');
+      const copyOutputBtn = document.getElementById('copyOutputBtn');
+      const copyAsmBtn = document.getElementById('copyAsmBtn');
+      const copyApiPayloadBtn = document.getElementById('copyApiPayloadBtn');
+      const tokenSearchInput = document.getElementById('tokenSearchInput');
+
+      let currentResult = null;
+      let currentDebugStep = 0;
+      let debugPlayTimer = null;
+
+      function showToast(msg) {
+        const banner = document.getElementById('toastBanner');
+        const text = document.getElementById('toastMessage');
+        text.textContent = msg;
+        banner.classList.remove('hidden');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => banner.classList.add('hidden'), 2600);
+      }
+
+      function copyText(text, label) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => showToast(`Copied ${label} to clipboard`));
+            return;
+          }
+        } catch (_) { /* fallback below */ }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        showToast(`Copied ${label} to clipboard`);
+      }
+
+      function updateLineNumbers(highlightLine = null) {
+        const lines = codeEditor.value.split('\n').length;
+        const html = [];
+        for (let i = 1; i <= lines; i++) {
+          if (highlightLine === i) {
+            html.push(`<div class="bg-amber-500/30 text-amber-200 font-bold px-1 rounded">${i}</div>`);
+          } else {
+            html.push(`<div>${i}</div>`);
+          }
+        }
+        lineNumbers.innerHTML = html.join('');
+        const badge = document.getElementById('activeDebugLineBadge');
+        if (highlightLine) {
+          badge.textContent = `Debug Line ${highlightLine}`;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+
+      function countAstNodes(node) {
+        if (!node || typeof node !== 'object') return 0;
+        let count = node.kind ? 1 : 0;
+        Object.values(node).forEach(val => {
+          if (Array.isArray(val)) val.forEach(item => { count += countAstNodes(item); });
+          else if (val && typeof val === 'object') count += countAstNodes(val);
+        });
+        return count;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderAstTreeHtml(node, depth = 0) {
+        if (!node || typeof node !== 'object') return '';
+        const indent = depth * 14;
+        let meta = '';
+        if (node.name) meta += ` <span class="text-emerald-300 font-semibold">${escapeHtml(node.name)}</span>`;
+        if (node.dataType) meta += ` <span class="text-cyan-400">:${escapeHtml(node.dataType)}</span>`;
+        if (node.returnType) meta += ` <span class="text-cyan-400">&rarr; ${escapeHtml(node.returnType)}</span>`;
+        if (node.operator) meta += ` <span class="text-amber-300 font-bold">[${escapeHtml(node.operator)}]</span>`;
+        if (node.value !== undefined && typeof node.value !== 'object') meta += ` <span class="text-purple-300">= ${escapeHtml(JSON.stringify(node.value))}</span>`;
+        if (node.callee) meta += ` <span class="text-indigo-300">${escapeHtml(node.callee)}()</span>`;
+
+        let childrenHtml = '';
+        Object.keys(node).forEach(key => {
+          if (['kind', 'name', 'dataType', 'returnType', 'operator', 'value', 'raw', 'line', 'callee', 'variant', 'size'].includes(key)) return;
+          const child = node[key];
+          if (Array.isArray(child)) {
+            child.forEach(c => { childrenHtml += renderAstTreeHtml(c, depth + 1); });
+          } else if (child && typeof child === 'object') {
+            childrenHtml += renderAstTreeHtml(child, depth + 1);
+          }
+        });
+
+        return `
+          <div style="padding-left:${indent}px" class="py-0.5 hover:bg-slate-800/60 rounded px-1 flex items-center justify-between">
+            <div>
+              <span class="text-indigo-400 font-semibold">${escapeHtml(node.kind)}</span>${meta}
+            </div>
+            <span class="text-[10px] text-slate-500">Ln ${node.line || 1}</span>
+          </div>
+          ${childrenHtml}
+        `;
+      }
+
+      function renderTokensPanel() {
+        if (!currentResult) return;
+        const filter = (tokenSearchInput.value || '').trim().toLowerCase();
+        const allTokens = currentResult.tokens.filter(t => t.type !== 'EOF');
+        const counts = {};
+        allTokens.forEach(t => { counts[t.type] = (counts[t.type] || 0) + 1; });
+
+        const pillsEl = document.getElementById('tokenCategoryPills');
+        pillsEl.innerHTML = Object.entries(counts).map(([type, cnt]) =>
+          `<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 font-mono">${type}: <strong class="text-indigo-300">${cnt}</strong></span>`
+        ).join('');
+
+        const filtered = allTokens.filter(t =>
+          !filter || t.type.toLowerCase().includes(filter) || String(t.value).toLowerCase().includes(filter)
+        );
+
+        const badgeColor = {
+          KEYWORD: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
+          IDENTIFIER: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+          INT_LITERAL: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          FLOAT_LITERAL: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+          STRING_LITERAL: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+          CHAR_LITERAL: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
+          OPERATOR: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
+          PUNCTUATION: 'bg-slate-800 text-slate-300 border-slate-700'
+        };
+
+        document.getElementById('tokensTableBody').innerHTML = filtered.map(t => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-1.5 px-3 text-slate-500">${t.index}</td>
+            <td class="py-1.5 px-3"><span class="px-2 py-0.5 rounded text-[11px] border ${badgeColor[t.type] || 'bg-slate-800'}">${t.type}</span></td>
+            <td class="py-1.5 px-3 text-slate-100">${escapeHtml(JSON.stringify(t.value))}</td>
+            <td class="py-1.5 px-3 text-right text-slate-400">${t.line}</td>
+            <td class="py-1.5 px-3 text-right text-slate-400">${t.column}</td>
+          </tr>
+        `).join('');
+      }
+
+      function renderDebugStep(stepIdx) {
+        if (!currentResult || !currentResult.execution) return;
+        const trace = currentResult.execution.trace || [];
+        if (!trace.length) {
+          document.getElementById('debugStepCounter').textContent = 'Step 0 / 0';
+          document.getElementById('dbgCurrentAction').textContent = 'No trace steps recorded';
+          document.getElementById('dbgVarsContainer').innerHTML = '<div class="text-slate-500 italic">No active variables</div>';
+          document.getElementById('dbgStdoutBox').textContent = '';
+          updateLineNumbers(null);
+          return;
+        }
+        currentDebugStep = Math.max(0, Math.min(stepIdx, trace.length - 1));
+        const item = trace[currentDebugStep];
+        document.getElementById('dbgSlider').max = String(trace.length - 1);
+        document.getElementById('dbgSlider').value = String(currentDebugStep);
+        document.getElementById('debugStepCounter').textContent = `Step ${currentDebugStep + 1} / ${trace.length}`;
+        document.getElementById('dbgCurrentAction').textContent = item.description;
+        document.getElementById('dbgFrameBadge').textContent = `Frame: ${item.frame}`;
+        document.getElementById('dbgLineBadge').textContent = `Source Line: ${item.line}`;
+        document.getElementById('dbgStdoutBox').textContent = item.stdout || '(empty at this step)';
+
+        const entries = Object.entries(item.locals || {});
+        if (!entries.length) {
+          document.getElementById('dbgVarsContainer').innerHTML = '<div class="text-slate-500 italic">No local variables initialized yet</div>';
+        } else {
+          document.getElementById('dbgVarsContainer').innerHTML = entries.map(([k, v]) => `
+            <div class="flex items-center justify-between bg-slate-950 px-2.5 py-1.5 rounded border border-slate-800">
+              <span class="text-emerald-300 font-semibold">${escapeHtml(k)}</span>
+              <span class="text-amber-300">${escapeHtml(Array.isArray(v) ? '[' + v.join(', ') + ']' : String(v))}</span>
+            </div>
+          `).join('');
+        }
+        updateLineNumbers(item.line);
+      }
+
+      function runPipeline() {
+        stopAutoDebug();
+        const source = codeEditor.value;
+        const optimize = optToggle.checked;
+
+        const lexRes = tokenize(source);
+        const parseRes = parse(lexRes.tokens);
+        const semRes = analyzeSemantics(parseRes.ast);
+
+        const allDiagnostics = [
+          ...lexRes.diagnostics,
+          ...parseRes.diagnostics,
+          ...semRes.diagnostics
+        ];
+        const hasErrors = allDiagnostics.some(d => d.severity === 'error');
+
+        let quadsUnopt = [];
+        let quadsOpt = [];
+        let optStats = { folded: 0, removed: 0 };
+        let targets = { assembly: '; Compilation halted due to errors.', bytecode: [] };
+        let execRes = { output: '', exitCode: 1, stepsExecuted: 0, error: 'Compilation failed due to syntax/semantic errors.', trace: [] };
+
+        if (!hasErrors) {
+          quadsUnopt = generateIR(parseRes.ast);
+          const optOut = optimizeIR(quadsUnopt, optimize);
+          quadsOpt = optOut.optimized;
+          optStats = optOut.stats;
+          targets = generateTargets(quadsOpt, semRes.symbols);
+          const stdinVal = document.getElementById('stdinInput') ? document.getElementById('stdinInput').value : '';
+          execRes = executeVM(parseRes.ast, stdinVal);
+          if (execRes.error) {
+            allDiagnostics.push({
+              phase: 'Runtime VM',
+              severity: 'error',
+              line: 1,
+              column: 1,
+              message: execRes.error
+            });
+          }
+        }
+
+        currentResult = {
+          success: !hasErrors && !execRes.error,
+          tokens: lexRes.tokens,
+          ast: parseRes.ast,
+          symbols: semRes.symbols,
+          diagnostics: allDiagnostics,
+          irUnoptimized: quadsUnopt.map(formatTac),
+          irOptimized: quadsOpt.map(formatTac),
+          quadruples: quadsOpt,
+          optStats,
+          assembly: targets.assembly,
+          bytecode: targets.bytecode,
+          execution: execRes
+        };
+
+        // Update Top Summary Strip
+        const nonEofCount = lexRes.tokens.filter(t => t.type !== 'EOF').length;
+        const astNodes = countAstNodes(parseRes.ast);
+        document.getElementById('statTokens').textContent = String(nonEofCount);
+        document.getElementById('statAstNodes').textContent = String(astNodes);
+        document.getElementById('statSymbols').textContent = String(semRes.symbols.length);
+        document.getElementById('statQuads').textContent = String(quadsOpt.length);
+        document.getElementById('statBytecode').textContent = String(targets.bytecode.length);
+        document.getElementById('statSteps').textContent = String(execRes.stepsExecuted);
+
+        const statusBadge = document.getElementById('compileStatusBadge');
+        if (currentResult.success) {
+          statusBadge.textContent = 'BUILD & RUN SUCCEEDED';
+          statusBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        } else {
+          statusBadge.textContent = 'DIAGNOSTIC ERRORS FOUND';
+          statusBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        }
+
+        // Update Stdout & Diagnostics
+        const stdoutBox = document.getElementById('stdoutBox');
+        stdoutBox.textContent = execRes.output || (currentResult.success ? '(Program completed with no stdout output)' : '(Execution skipped — fix compiler errors below)');
+        stdoutBox.className = `code-font text-xs ${currentResult.success ? 'text-emerald-300' : 'text-rose-300'} bg-slate-900/90 border border-slate-800/90 rounded-lg p-3 min-h-[4.5rem] whitespace-pre-wrap break-words`;
+
+        document.getElementById('exitCodeBadge').textContent = `Exit: ${execRes.exitCode} (${execRes.stepsExecuted} steps)`;
+        document.getElementById('diagCountBadge').textContent = `${allDiagnostics.length} issue${allDiagnostics.length === 1 ? '' : 's'}`;
+
+        const diagList = document.getElementById('diagnosticsList');
+        if (!allDiagnostics.length) {
+          diagList.innerHTML = `<div class="p-2 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono">Zero syntax or semantic issues found. All checks passed.</div>`;
+        } else {
+          diagList.innerHTML = allDiagnostics.map(d => {
+            const isErr = d.severity === 'error';
+            const cls = isErr
+              ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+              : 'bg-amber-500/10 border-amber-500/30 text-amber-200';
+            return `
+              <button type="button" data-jump-line="${d.line}" class="w-full text-left p-2 rounded border ${cls} hover:opacity-90 transition flex items-start justify-between gap-2 font-mono">
+                <span><strong>[${d.phase} ${d.severity.toUpperCase()}]</strong> ${escapeHtml(d.message)}</span>
+                <span class="shrink-0 underline">Line ${d.line}</span>
+              </button>
+            `;
+          }).join('');
+        }
+
+        // Render Stage 1: Tokens
+        renderTokensPanel();
+
+        // Render Stage 2: AST
+        document.getElementById('astTreeView').innerHTML = renderAstTreeHtml(parseRes.ast);
+        document.getElementById('astJsonView').textContent = JSON.stringify(parseRes.ast, null, 2);
+
+        // Render Stage 3: Symbol Table
+        document.getElementById('symbolTableBody').innerHTML = semRes.symbols.map(s => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-1.5 px-3 text-emerald-300 font-semibold">${escapeHtml(s.name)}</td>
+            <td class="py-1.5 px-3 text-slate-300">${escapeHtml(s.category)}</td>
+            <td class="py-1.5 px-3 text-cyan-300">${escapeHtml(s.dataType)}</td>
+            <td class="py-1.5 px-3 text-indigo-300">${escapeHtml(s.scope)}</td>
+            <td class="py-1.5 px-3 text-right text-slate-300">${s.size}</td>
+            <td class="py-1.5 px-3 text-right text-slate-400">rbp-${s.offset + 8}</td>
+            <td class="py-1.5 px-3 text-right ${s.used === 0 ? 'text-amber-400' : 'text-emerald-300'}">${s.used}</td>
+            <td class="py-1.5 px-3 text-right text-slate-400">${s.line}</td>
+          </tr>
+        `).join('');
+
+        // Render Stage 4: TAC IR & Quadruples
+        document.getElementById('optSummaryBadge').textContent = `Constants Folded: ${optStats.folded} | Dead Temps Removed: ${optStats.removed}`;
+        document.getElementById('unoptCountLabel').textContent = `${quadsUnopt.length} quads`;
+        document.getElementById('optCountLabel').textContent = `${quadsOpt.length} quads`;
+        document.getElementById('irUnoptBox').textContent = currentResult.irUnoptimized.join('\n') || '; No IR generated';
+        document.getElementById('irOptBox').textContent = currentResult.irOptimized.join('\n') || '; No IR generated';
+        document.getElementById('quadsTableBody').innerHTML = quadsOpt.map((q, i) => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-1 px-3 text-slate-500">${i}</td>
+            <td class="py-1 px-3 text-amber-300 font-semibold">${escapeHtml(q.op)}</td>
+            <td class="py-1 px-3 text-slate-200">${escapeHtml(q.arg1)}</td>
+            <td class="py-1 px-3 text-slate-200">${escapeHtml(q.arg2)}</td>
+            <td class="py-1 px-3 text-cyan-300">${escapeHtml(q.result)}</td>
+          </tr>
+        `).join('');
+
+        // Render Stage 5: Codegen
+        document.getElementById('asmCodeBox').textContent = targets.assembly;
+        document.getElementById('bytecodeTableBody').innerHTML = targets.bytecode.map(b => `
+          <tr class="hover:bg-slate-950/60">
+            <td class="py-1 px-2.5 text-slate-500">0x${b.addr.toString(16).padStart(4, '0')}</td>
+            <td class="py-1 px-2.5 text-cyan-300 font-semibold">${escapeHtml(b.opcode)}</td>
+            <td class="py-1 px-2.5 text-slate-200">${escapeHtml(b.operand)}</td>
+          </tr>
+        `).join('');
+
+        // Render Stage 6: Debugger
+        const traceLen = (execRes.trace || []).length;
+        renderDebugStep(traceLen > 0 ? traceLen - 1 : 0);
+        updateLineNumbers(null);
+
+        // Render Stage 7: REST API Payload
+        document.getElementById('apiPayloadBox').textContent = JSON.stringify({
+          status: currentResult.success ? 'ok' : 'error',
+          compiler: 'Tiny-C Studio v2.0',
+          metrics: {
+            tokens: nonEofCount,
+            astNodes,
+            symbols: semRes.symbols.length,
+            tacQuadruples: quadsOpt.length,
+            constantsFolded: optStats.folded,
+            vmStepsExecuted: execRes.stepsExecuted,
+            exitCode: execRes.exitCode
+          },
+          diagnostics: allDiagnostics,
+          stdout: execRes.output
+        }, null, 2);
+      }
+
+      // =========================================================================
+      // 9. EVENT LISTENERS & INTERACTIVE CONTROLS
+      // =========================================================================
+      function switchTab(tabId) {
+        document.querySelectorAll('.stage-tab').forEach(btn => {
+          const active = btn.getAttribute('data-tab') === tabId;
+          btn.className = active
+            ? 'stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-indigo-500 text-white bg-slate-800/80 transition'
+            : 'stage-tab px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition';
+        });
+        document.querySelectorAll('.stage-panel').forEach(panel => {
+          panel.classList.toggle('hidden', panel.id !== `panel-${tabId}`);
+        });
+      }
+
+      document.querySelectorAll('.stage-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+      });
+
+      document.querySelectorAll('.stage-pill').forEach(pill => {
+        pill.addEventListener('click', () => switchTab(pill.getAttribute('data-stage-jump')));
+      });
+
+      // AST View toggle (Tree vs Raw JSON)
+      document.getElementById('astViewTreeBtn').addEventListener('click', () => {
+        document.getElementById('astTreeView').classList.remove('hidden');
+        document.getElementById('astJsonView').classList.add('hidden');
+        document.getElementById('astViewTreeBtn').className = 'text-xs px-2.5 py-1 rounded bg-indigo-600 text-white font-medium';
+        document.getElementById('astViewJsonBtn').className = 'text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      document.getElementById('astViewJsonBtn').addEventListener('click', () => {
+        document.getElementById('astTreeView').classList.add('hidden');
+        document.getElementById('astJsonView').classList.remove('hidden');
+        document.getElementById('astViewJsonBtn').className = 'text-xs px-2.5 py-1 rounded bg-indigo-600 text-white font-medium';
+        document.getElementById('astViewTreeBtn').className = 'text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+
+      // Editor synchronization & Live Auto-Run
+      let liveDebounceTimer = null;
+      codeEditor.addEventListener('input', () => {
+        updateLineNumbers(null);
+        const autoRun = document.getElementById('autoRunToggle');
+        if (autoRun && autoRun.checked) {
+          clearTimeout(liveDebounceTimer);
+          liveDebounceTimer = setTimeout(() => runPipeline(), 280);
+        }
+      });
+
+      const stdinInputEl = document.getElementById('stdinInput');
+      if (stdinInputEl) {
+        stdinInputEl.addEventListener('input', () => {
+          const autoRun = document.getElementById('autoRunToggle');
+          if (autoRun && autoRun.checked) {
+            clearTimeout(liveDebounceTimer);
+            liveDebounceTimer = setTimeout(() => runPipeline(), 280);
+          }
+        });
+      }
+
+      document.getElementById('newProgramBtn').addEventListener('click', () => {
+        codeEditor.value = BLANK_TEMPLATE;
+        updateLineNumbers(null);
+        runPipeline();
+        codeEditor.focus();
+        showToast('Started a clean C program — type any code & stdin!');
+      });
+
+      const fileUploadInput = document.getElementById('fileUploadInput');
+      document.getElementById('uploadFileBtn').addEventListener('click', () => {
+        fileUploadInput.click();
+      });
+      fileUploadInput.addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          codeEditor.value = String(ev.target.result || '');
+          updateLineNumbers(null);
+          runPipeline();
+          showToast(`Loaded ${file.name}`);
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('downloadCBtn').addEventListener('click', () => {
+        const blob = new Blob([codeEditor.value], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'main.c';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Downloaded main.c');
+      });
+      codeEditor.addEventListener('scroll', () => {
+        lineNumbers.scrollTop = codeEditor.scrollTop;
+      });
+      codeEditor.addEventListener('keyup', updateCursorLabel);
+      codeEditor.addEventListener('click', updateCursorLabel);
+
+      function updateCursorLabel() {
+        const upto = codeEditor.value.slice(0, codeEditor.selectionStart);
+        const lines = upto.split('\n');
+        const ln = lines.length;
+        const col = lines[lines.length - 1].length + 1;
+        document.getElementById('cursorPosLabel').textContent = `Ln ${ln}, Col ${col}`;
+      }
+
+      // Click diagnostic to highlight offending line
+      document.getElementById('diagnosticsList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-jump-line]');
+        if (!btn) return;
+        const ln = parseInt(btn.getAttribute('data-jump-line'), 10);
+        updateLineNumbers(ln);
+        showToast(`Highlighted source line ${ln}`);
+      });
+
+      // Example selector
+      exampleSelect.addEventListener('change', () => {
+        const key = exampleSelect.value;
+        if (EXAMPLES[key]) {
+          codeEditor.value = EXAMPLES[key];
+          updateLineNumbers(null);
+          runPipeline();
+          showToast(`Loaded example: ${exampleSelect.options[exampleSelect.selectedIndex].text}`);
+        }
+      });
+
+      optToggle.addEventListener('change', () => {
+        runPipeline();
+        showToast(optToggle.checked ? 'Enabled -O2 TAC Optimizer' : 'Disabled -O2 TAC Optimizer');
+      });
+
+      compileRunBtn.addEventListener('click', () => {
+        runPipeline();
+        showToast('Compiled and executed Tiny-C program');
+      });
+
+      clearCodeBtn.addEventListener('click', () => {
+        const key = exampleSelect.value || 'fibonacci';
+        codeEditor.value = EXAMPLES[key];
+        updateLineNumbers(null);
+        runPipeline();
+        showToast('Reset editor to template');
+      });
+
+      tokenSearchInput.addEventListener('input', renderTokensPanel);
+
+      copyOutputBtn.addEventListener('click', () => copyText(document.getElementById('stdoutBox').textContent, 'program output'));
+      copyAsmBtn.addEventListener('click', () => copyText(document.getElementById('asmCodeBox').textContent, 'x86-64 assembly'));
+      copyApiPayloadBtn.addEventListener('click', () => copyText(document.getElementById('apiPayloadBox').textContent, 'REST API JSON payload'));
+
+      // Debugger Transport Controls
+      function stopAutoDebug() {
+        if (debugPlayTimer) {
+          clearInterval(debugPlayTimer);
+          debugPlayTimer = null;
+          document.getElementById('dbgPlayBtn').innerHTML = '&#9654; Auto-Step';
+        }
+      }
+
+      document.getElementById('dbgFirstBtn').addEventListener('click', () => { stopAutoDebug(); renderDebugStep(0); });
+      document.getElementById('dbgPrevBtn').addEventListener('click', () => { stopAutoDebug(); renderDebugStep(currentDebugStep - 1); });
+      document.getElementById('dbgNextBtn').addEventListener('click', () => { stopAutoDebug(); renderDebugStep(currentDebugStep + 1); });
+      document.getElementById('dbgLastBtn').addEventListener('click', () => {
+        stopAutoDebug();
+        const len = (currentResult && currentResult.execution && currentResult.execution.trace) ? currentResult.execution.trace.length : 1;
+        renderDebugStep(len - 1);
+      });
+      document.getElementById('dbgSlider').addEventListener('input', e => {
+        stopAutoDebug();
+        renderDebugStep(parseInt(e.target.value, 10));
+      });
+      document.getElementById('dbgPlayBtn').addEventListener('click', () => {
+        if (debugPlayTimer) {
+          stopAutoDebug();
+          return;
+        }
+        const trace = (currentResult && currentResult.execution && currentResult.execution.trace) || [];
+        if (!trace.length) return;
+        if (currentDebugStep >= trace.length - 1) currentDebugStep = 0;
+        document.getElementById('dbgPlayBtn').textContent = 'Pause';
+        debugPlayTimer = setInterval(() => {
+          if (currentDebugStep < trace.length - 1) {
+            renderDebugStep(currentDebugStep + 1);
+          } else {
+            stopAutoDebug();
+          }
+        }, 350);
+      });
+
+      // LocalStorage Snippet Management (wrapped in try/catch for sandbox safety)
+      function loadSavedSnippets() {
+        try {
+          const raw = localStorage.getItem('tinyc_saved_snippets');
+          return raw ? JSON.parse(raw) : [];
+        } catch (_) {
+          return [];
+        }
+      }
+      function renderSavedSnippets() {
+        const list = loadSavedSnippets();
+        const container = document.getElementById('savedSnippetsList');
+        if (!list.length) {
+          container.innerHTML = '<span class="text-slate-500 italic">None saved yet</span>';
+          return;
+        }
+        container.innerHTML = list.map((item, idx) => `
+          <button type="button" data-snippet-idx="${idx}" class="px-2 py-0.5 rounded bg-indigo-500/15 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 font-mono transition">
+            ${escapeHtml(item.name)}
+          </button>
+        `).join('');
+      }
+
+      saveSnippetBtn.addEventListener('click', () => {
+        const list = loadSavedSnippets();
+        const name = `snippet_${list.length + 1}.c`;
+        list.push({ name, code: codeEditor.value });
+        try {
+          localStorage.setItem('tinyc_saved_snippets', JSON.stringify(list.slice(-6)));
+        } catch (_) {}
+        renderSavedSnippets();
+        showToast(`Saved ${name} to workspace`);
+      });
+
+      document.getElementById('savedSnippetsList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-snippet-idx]');
+        if (!btn) return;
+        const list = loadSavedSnippets();
+        const item = list[parseInt(btn.getAttribute('data-snippet-idx'), 10)];
+        if (item) {
+          codeEditor.value = item.code;
+          updateLineNumbers(null);
+          runPipeline();
+          showToast(`Loaded ${item.name}`);
+        }
+      });
+
+      exportBtn.addEventListener('click', () => {
+        if (!currentResult) return;
+        const blob = new Blob([JSON.stringify(currentResult, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'tiny_c_compilation_bundle.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Exported compilation bundle (.json)');
+      });
+
+      // Initialize Editor with Example 1 and run compilation immediately
+      codeEditor.value = EXAMPLES.custom_io;
+      updateLineNumbers(null);
+      renderSavedSnippets();
+      runPipeline();
+    })();
+  </script>
+</body>
+</html>
